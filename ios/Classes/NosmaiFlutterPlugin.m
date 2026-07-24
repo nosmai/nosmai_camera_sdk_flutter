@@ -109,26 +109,8 @@
   else if ([@"applySkinWhitening" isEqualToString:method]) {
     [self handleApplySkinWhitening:call result:result];
   }
-  else if ([@"applyFaceSlimming" isEqualToString:method]) {
-    [self handleApplyFaceSlimming:call result:result];
-  }
-  else if ([@"applyEyeEnlargement" isEqualToString:method]) {
-    [self handleApplyEyeEnlargement:call result:result];
-  }
-  else if ([@"applyNoseSize" isEqualToString:method]) {
-    [self handleApplyNoseSize:call result:result];
-  }
   else if ([@"applySharpening" isEqualToString:method]) {
     [self handleApplySharpening:call result:result];
-  }
-  else if ([@"applyMakeupBlendLevel" isEqualToString:method]) {
-    [self handleApplyMakeupBlendLevel:call result:result];
-  }
-  else if ([@"applyLipstick" isEqualToString:method]) {
-    [self handleApplyLipstick:call result:result];
-  }
-  else if ([@"applyBlusher" isEqualToString:method]) {
-    [self handleApplyBlusher:call result:result];
   }
   else if ([@"applyGrayscaleFilter" isEqualToString:method]) {
     [self handleApplyGrayscaleFilter:call result:result];
@@ -142,20 +124,121 @@
   else if ([@"adjustHSB" isEqualToString:method]) {
     [self handleAdjustHSB:call result:result];
   }
-  else if ([@"resetHSBFilter" isEqualToString:method]) {
-    [self handleResetHSBFilter:call result:result];
-  }
   else if ([@"removeBuiltInFilters" isEqualToString:method]) {
     [self handleRemoveBuiltInFilters:call result:result];
   }
   else if ([@"removeBuiltInFilterByName" isEqualToString:method]) {
     [self handleRemoveBuiltInFilterByName:call result:result];
   }
+  // Lipstick Methods
+  else if ([@"applyLipstick" isEqualToString:method]) {
+    [self handleApplyLipstick:call result:result];
+  }
+  else if ([@"setLipstickIntensity" isEqualToString:method]) {
+    [self handleSetLipstickIntensity:call result:result];
+  }
+  else if ([@"removeLipstick" isEqualToString:method]) {
+    [self handleRemoveLipstick:call result:result];
+  }
+  else if ([@"hasLipstick" isEqualToString:method]) {
+    [self handleHasLipstick:call result:result];
+  }
+  else if ([@"getLipstickColors" isEqualToString:method]) {
+    [self handleGetLipstickColors:call result:result];
+  }
+  // Eyeshadow Methods
+  else if ([@"applyEyeshadow" isEqualToString:method]) {
+    [self handleApplyEyeshadow:call result:result];
+  }
+  else if ([@"setEyeshadowIntensity" isEqualToString:method]) {
+    [self handleSetEyeshadowIntensity:call result:result];
+  }
+  else if ([@"removeEyeshadow" isEqualToString:method]) {
+    [self handleRemoveEyeshadow:call result:result];
+  }
+  else if ([@"hasEyeshadow" isEqualToString:method]) {
+    [self handleHasEyeshadow:call result:result];
+  }
+  // Blusher Methods
+  else if ([@"applyBlusher" isEqualToString:method]) {
+    [self handleApplyBlusher:call result:result];
+  }
+  else if ([@"setBlusherIntensity" isEqualToString:method]) {
+    [self handleSetBlusherIntensity:call result:result];
+  }
+  else if ([@"removeBlusher" isEqualToString:method]) {
+    [self handleRemoveBlusher:call result:result];
+  }
+  else if ([@"hasBlusher" isEqualToString:method]) {
+    [self handleHasBlusher:call result:result];
+  }
+  // Eyelash Methods
+  else if ([@"applyEyelash" isEqualToString:method]) {
+    [self handleApplyEyelash:call result:result];
+  }
+  else if ([@"setEyelashIntensity" isEqualToString:method]) {
+    [self handleSetEyelashIntensity:call result:result];
+  }
+  else if ([@"removeEyelash" isEqualToString:method]) {
+    [self handleRemoveEyelash:call result:result];
+  }
+  else if ([@"hasEyelash" isEqualToString:method]) {
+    [self handleHasEyelash:call result:result];
+  }
+  // Eyebrow Methods
+  else if ([@"applyEyebrow" isEqualToString:method]) {
+    [self handleApplyEyebrow:call result:result];
+  }
+  else if ([@"setEyebrowIntensity" isEqualToString:method]) {
+    [self handleSetEyebrowIntensity:call result:result];
+  }
+  else if ([@"removeEyebrow" isEqualToString:method]) {
+    [self handleRemoveEyebrow:call result:result];
+  }
+  else if ([@"hasEyebrow" isEqualToString:method]) {
+    [self handleHasEyebrow:call result:result];
+  }
+  // Face Morphing Methods
+  else if ([@"setFaceSlimLevel" isEqualToString:method]) {
+    [self handleSetFaceSlimLevel:call result:result];
+  }
+  else if ([@"setEyeSizeLevel" isEqualToString:method]) {
+    [self handleSetEyeSizeLevel:call result:result];
+  }
+  else if ([@"setNoseSlimLevel" isEqualToString:method]) {
+    [self handleSetNoseSlimLevel:call result:result];
+  }
+  else if ([@"removeAllMorphing" isEqualToString:method]) {
+    [self handleRemoveAllMorphing:call result:result];
+  }
+  // Eye Coloring Methods
+  else if ([@"setEyeColor" isEqualToString:method]) {
+    [self handleSetEyeColor:call result:result];
+  }
+  else if ([@"setEyeColorIntensity" isEqualToString:method]) {
+    [self handleSetEyeColorIntensity:call result:result];
+  }
+  else if ([@"removeEyeColoring" isEqualToString:method]) {
+    [self handleRemoveEyeColoring:call result:result];
+  }
+  // Utility Methods
+  else if ([@"removeAllMakeup" isEqualToString:method]) {
+    [self handleRemoveAllMakeup:call result:result];
+  }
+  else if ([@"removeAllBeautyEffects" isEqualToString:method]) {
+    [self handleRemoveAllBeautyEffects:call result:result];
+  }
   else if ([@"applyEffect" isEqualToString:method]) {
     [self handleApplyEffect:call result:result];
   }
+  else if ([@"applyFilter" isEqualToString:method]) {
+    [self handleApplyFilter:call result:result];
+  }
   else if ([@"downloadCloudFilter" isEqualToString:method]) {
     [self handleDownloadCloudFilter:call result:result];
+  }
+  else if ([@"removeCloudFilter" isEqualToString:method]) {
+    [self handleRemoveCloudFilter:call result:result];
   }
   else if ([@"getCloudFilters" isEqualToString:method]) {
     [self handleGetCloudFilters:call result:result];
@@ -163,8 +246,20 @@
   else if ([@"getLocalFilters" isEqualToString:method]) {
     [self handleGetLocalFilters:call result:result];
   }
-  else if ([@"getFilters" isEqualToString:method]) {
-    [self handleGetFilters:call result:result];
+  else if ([@"getLocalEffects" isEqualToString:method]) {
+    [self handleGetLocalEffects:call result:result];
+  }
+  else if ([@"getLocalBackgrounds" isEqualToString:method]) {
+    [self handleGetLocalBackgrounds:call result:result];
+  }
+  else if ([@"getLocalBeautyEffects" isEqualToString:method]) {
+    [self handleGetLocalBeautyEffects:call result:result];
+  }
+  else if ([@"validateLocalFilters" isEqualToString:method]) {
+    [self handleValidateLocalFilters:call result:result];
+  }
+  else if ([@"clearLocalFiltersCache" isEqualToString:method]) {
+    [self handleClearLocalFiltersCache:call result:result];
   }
   else if ([@"startRecording" isEqualToString:method]) {
     [self handleStartRecording:call result:result];
@@ -183,6 +278,15 @@
   }
   else if ([@"removeAllFilters" isEqualToString:method]) {
     [self handleRemoveAllFilters:call result:result];
+  }
+  else if ([@"clearAREffect" isEqualToString:method]) {
+    [self handleClearAREffect:call result:result];
+  }
+  else if ([@"clearFilter" isEqualToString:method]) {
+    [self handleClearFilter:call result:result];
+  }
+  else if ([@"clearAll" isEqualToString:method]) {
+    [self handleClearAll:call result:result];
   }
   else if ([@"cleanup" isEqualToString:method]) {
     [self handleCleanup:call result:result];
@@ -250,6 +354,13 @@
   else if ([@"setEffectParameterString" isEqualToString:method]) {
     [self handleSetEffectParameterString:call result:result];
   }
+  // Background Segmentation Methods
+  else if ([@"isAdvancedFiltersEnabled" isEqualToString:method]) {
+    [self handleIsAdvancedFiltersEnabled:call result:result];
+  }
+  else if ([@"setBackgroundSegmentation" isEqualToString:method]) {
+    [self handleSetBackgroundSegmentation:call result:result];
+  }
   else {
     result(FlutterMethodNotImplemented);
   }
@@ -259,14 +370,14 @@
 
 - (void)handleInitWithLicense:(FlutterMethodCall*)call result:(FlutterResult)result {
   NSString* licenseKey = call.arguments[@"licenseKey"];
-  
+
   if (!licenseKey || licenseKey.length == 0) {
     result([FlutterError errorWithCode:@"INVALID_LICENSE"
                                message:@"License key is required"
                                details:nil]);
     return;
   }
-  
+
   [NosmaiCore shared].delegate = self;
 
   __weak typeof(self) weakSelf = self;
@@ -280,6 +391,8 @@
       if (success) {
         [[NosmaiCore shared].camera setDelegate:strongSelf];
         [[NosmaiCore shared].effects setDelegate:strongSelf];
+
+        [[NosmaiSDK sharedInstance] setDelegate:strongSelf];
 
         result(@YES);
       } else {
@@ -344,9 +457,10 @@
     cameraPosition = NosmaiCameraPositionBack;
   }
   
-  if (!sessionPreset) {
-    sessionPreset = AVCaptureSessionPresetHigh;
-  }
+  // if (!sessionPreset) {
+    // Use 1280x720 for optimal face detection performance
+    // sessionPreset = AVCaptureSessionPreset1280x720;
+  // }
   
   NSDate *startTime = [NSDate date];
   
@@ -354,6 +468,7 @@
     NosmaiCameraConfig *config = [[NosmaiCameraConfig alloc] init];
     config.position = cameraPosition;
     config.sessionPreset = sessionPreset;
+    config.sessionPreset = AVCaptureSessionPreset1280x720;
     config.frameRate = 30;
     
     [[NosmaiCore shared].camera updateConfiguration:config];
@@ -601,84 +716,6 @@
   }
 }
 
-- (void)handleApplyFaceSlimming:(FlutterMethodCall*)call result:(FlutterResult)result {
-  if (!self.isInitialized) {
-    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
-                               message:@"SDK must be initialized before applying filters"
-                               details:nil]);
-    return;
-  }
-  
-  NSNumber* level = call.arguments[@"level"];
-  if (!level) {
-    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
-                               message:@"Level value is required"
-                               details:nil]);
-    return;
-  }
-  
-  @try {
-    [[NosmaiCore shared].effects applyFaceSlimming:level.floatValue];
-    result(nil);
-  } @catch (NSException *exception) {
-    result([FlutterError errorWithCode:@"FILTER_ERROR"
-                               message:exception.reason
-                               details:exception.userInfo]);
-  }
-}
-
-- (void)handleApplyEyeEnlargement:(FlutterMethodCall*)call result:(FlutterResult)result {
-  if (!self.isInitialized) {
-    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
-                               message:@"SDK must be initialized before applying filters"
-                               details:nil]);
-    return;
-  }
-  
-  NSNumber* level = call.arguments[@"level"];
-  if (!level) {
-    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
-                               message:@"Level value is required"
-                               details:nil]);
-    return;
-  }
-  
-  @try {
-    [[NosmaiCore shared].effects applyEyeEnlargement:level.floatValue];
-    result(nil);
-  } @catch (NSException *exception) {
-    result([FlutterError errorWithCode:@"FILTER_ERROR"
-                               message:exception.reason
-                               details:exception.userInfo]);
-  }
-}
-
-- (void)handleApplyNoseSize:(FlutterMethodCall*)call result:(FlutterResult)result {
-  if (!self.isInitialized) {
-    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
-                               message:@"SDK must be initialized before applying filters"
-                               details:nil]);
-    return;
-  }
-  
-  NSNumber* level = call.arguments[@"level"];
-  if (!level) {
-    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
-                               message:@"Level value is required"
-                               details:nil]);
-    return;
-  }
-  
-  @try {
-    [[NosmaiCore shared].effects applyNoseSize:level.floatValue];
-    result(nil);
-  } @catch (NSException *exception) {
-    result([FlutterError errorWithCode:@"FILTER_ERROR"
-                               message:exception.reason
-                               details:exception.userInfo]);
-  }
-}
-
 - (void)handleApplySharpening:(FlutterMethodCall*)call result:(FlutterResult)result {
   if (!self.isInitialized) {
     result([FlutterError errorWithCode:@"NOT_INITIALIZED"
@@ -697,88 +734,6 @@
   
   @try {
     [[NosmaiCore shared].effects applySharpening:level.floatValue];
-    result(nil);
-  } @catch (NSException *exception) {
-    result([FlutterError errorWithCode:@"FILTER_ERROR"
-                               message:exception.reason
-                               details:exception.userInfo]);
-  }
-}
-
-- (void)handleApplyMakeupBlendLevel:(FlutterMethodCall*)call result:(FlutterResult)result {
-  if (!self.isInitialized) {
-    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
-                               message:@"SDK must be initialized before applying filters"
-                               details:nil]);
-    return;
-  }
-  
-  NSString* filterName = call.arguments[@"filterName"];
-  NSNumber* level = call.arguments[@"level"];
-  
-  if (!filterName || !level) {
-    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
-                               message:@"Filter name and level are required"
-                               details:nil]);
-    return;
-  }
-  
-  @try {
-    [[NosmaiCore shared].effects applyMakeupBlendLevel:filterName level:level.floatValue];
-    result(nil);
-  } @catch (NSException *exception) {
-    result([FlutterError errorWithCode:@"FILTER_ERROR"
-                               message:exception.reason
-                               details:exception.userInfo]);
-  }
-}
-
-- (void)handleApplyLipstick:(FlutterMethodCall*)call result:(FlutterResult)result {
-  if (!self.isInitialized) {
-    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
-                               message:@"SDK must be initialized before applying filters"
-                               details:nil]);
-    return;
-  }
-  
-  NSNumber* intensity = call.arguments[@"intensity"];
-  
-  if (!intensity) {
-    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
-                               message:@"Intensity is required"
-                               details:nil]);
-    return;
-  }
-  
-  @try {
-    [[NosmaiCore shared].effects applyMakeupBlendLevel:@"lipstick" level:intensity.floatValue];
-    result(nil);
-  } @catch (NSException *exception) {
-    result([FlutterError errorWithCode:@"FILTER_ERROR"
-                               message:exception.reason
-                               details:exception.userInfo]);
-  }
-}
-
-- (void)handleApplyBlusher:(FlutterMethodCall*)call result:(FlutterResult)result {
-  if (!self.isInitialized) {
-    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
-                               message:@"SDK must be initialized before applying filters"
-                               details:nil]);
-    return;
-  }
-  
-  NSNumber* intensity = call.arguments[@"intensity"];
-  
-  if (!intensity) {
-    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
-                               message:@"Intensity is required"
-                               details:nil]);
-    return;
-  }
-  
-  @try {
-    [[NosmaiCore shared].effects applyMakeupBlendLevel:@"blusher" level:intensity.floatValue];
     result(nil);
   } @catch (NSException *exception) {
     result([FlutterError errorWithCode:@"FILTER_ERROR"
@@ -893,24 +848,6 @@
   }
 }
 
-- (void)handleResetHSBFilter:(FlutterMethodCall*)call result:(FlutterResult)result {
-  if (!self.isInitialized) {
-    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
-                               message:@"SDK must be initialized before applying filters"
-                               details:nil]);
-    return;
-  }
-  
-  @try {
-    [[NosmaiCore shared].effects resetHSBFilter];
-    result(nil);
-  } @catch (NSException *exception) {
-    result([FlutterError errorWithCode:@"FILTER_ERROR"
-                               message:exception.reason
-                               details:exception.userInfo]);
-  }
-}
-
 - (void)handleRemoveBuiltInFilters:(FlutterMethodCall*)call result:(FlutterResult)result {
   if (!self.isInitialized) {
     result([FlutterError errorWithCode:@"NOT_INITIALIZED"
@@ -950,6 +887,725 @@
     result(nil);
   } @catch (NSException *exception) {
     result([FlutterError errorWithCode:@"FILTER_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+#pragma mark - Lipstick Methods
+
+- (void)handleApplyLipstick:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before applying lipstick"
+                               details:nil]);
+    return;
+  }
+
+  NSNumber* styleNum = call.arguments[@"style"];
+  NSNumber* intensity = call.arguments[@"intensity"];
+
+  if (!styleNum) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"Style is required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    NosmaiLipstickStyle style = (NosmaiLipstickStyle)styleNum.integerValue;
+    // Use default color index 0
+    [[NosmaiSDK sharedInstance] applyLipstickWithStyle:style
+                                            colorIndex:0];
+
+    if (intensity) {
+      [[NosmaiSDK sharedInstance] setLipstickIntensity:intensity.floatValue];
+    }
+
+    result(@YES);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"LIPSTICK_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleSetLipstickIntensity:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  NSNumber* intensity = call.arguments[@"intensity"];
+  if (!intensity) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"Intensity value is required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] setLipstickIntensity:intensity.floatValue];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"LIPSTICK_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleRemoveLipstick:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] removeLipstick];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"LIPSTICK_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleHasLipstick:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result(@NO);
+    return;
+  }
+
+  @try {
+    BOOL hasLipstick = [NosmaiSDK sharedInstance].hasLipstick;
+    result(@(hasLipstick));
+  } @catch (NSException *exception) {
+    result(@NO);
+  }
+}
+
+- (void)handleGetLipstickColors:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result(@[]);
+    return;
+  }
+
+  @try {
+    NSArray<NosmaiMakeupColor *> *colors = [NosmaiSDK sharedInstance].lipstickColors;
+    NSMutableArray *colorList = [NSMutableArray array];
+
+    for (NosmaiMakeupColor *color in colors) {
+      [colorList addObject:@{
+        @"name": color.name ?: @"",
+        @"r": @(color.r),
+        @"g": @(color.g),
+        @"b": @(color.b),
+      }];
+    }
+
+    result(colorList);
+  } @catch (NSException *exception) {
+    result(@[]);
+  }
+}
+
+#pragma mark - Eyeshadow Methods
+
+- (void)handleApplyEyeshadow:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before applying eyeshadow"
+                               details:nil]);
+    return;
+  }
+
+  NSNumber* styleNum = call.arguments[@"style"];
+  NSNumber* intensity = call.arguments[@"intensity"];
+
+  if (!styleNum) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"Style is required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    NosmaiEyeshadowStyle style = (NosmaiEyeshadowStyle)styleNum.integerValue;
+    [[NosmaiSDK sharedInstance] applyEyeshadowWithStyle:style
+                                             colorIndex:0];
+
+    if (intensity) {
+      [[NosmaiSDK sharedInstance] setEyeshadowIntensity:intensity.floatValue];
+    }
+
+    result(@YES);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"EYESHADOW_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleSetEyeshadowIntensity:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  NSNumber* intensity = call.arguments[@"intensity"];
+  if (!intensity) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"Intensity value is required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] setEyeshadowIntensity:intensity.floatValue];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"EYESHADOW_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleRemoveEyeshadow:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] removeEyeshadow];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"EYESHADOW_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleHasEyeshadow:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result(@NO);
+    return;
+  }
+
+  @try {
+    BOOL hasEyeshadow = [NosmaiSDK sharedInstance].hasEyeshadow;
+    result(@(hasEyeshadow));
+  } @catch (NSException *exception) {
+    result(@NO);
+  }
+}
+
+#pragma mark - Blusher Methods
+
+- (void)handleApplyBlusher:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before applying blusher"
+                               details:nil]);
+    return;
+  }
+
+  NSNumber* styleNum = call.arguments[@"style"];
+  NSNumber* intensity = call.arguments[@"intensity"];
+
+  if (!styleNum) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"Style is required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    NosmaiBlusherStyle style = (NosmaiBlusherStyle)styleNum.integerValue;
+    [[NosmaiSDK sharedInstance] applyBlusherWithStyle:style
+                                           colorIndex:0];
+
+    if (intensity) {
+      [[NosmaiSDK sharedInstance] setBlusherIntensity:intensity.floatValue];
+    }
+
+    result(@YES);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"BLUSHER_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleSetBlusherIntensity:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  NSNumber* intensity = call.arguments[@"intensity"];
+  if (!intensity) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"Intensity value is required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] setBlusherIntensity:intensity.floatValue];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"BLUSHER_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleRemoveBlusher:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] removeBlusher];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"BLUSHER_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleHasBlusher:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result(@NO);
+    return;
+  }
+
+  @try {
+    BOOL hasBlusher = [NosmaiSDK sharedInstance].hasBlusher;
+    result(@(hasBlusher));
+  } @catch (NSException *exception) {
+    result(@NO);
+  }
+}
+
+#pragma mark - Eyelash Methods
+
+- (void)handleApplyEyelash:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before applying eyelash"
+                               details:nil]);
+    return;
+  }
+
+  NSNumber* styleNum = call.arguments[@"style"];
+  NSNumber* intensity = call.arguments[@"intensity"];
+
+  if (!styleNum) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"Style is required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    NosmaiEyelashStyle style = (NosmaiEyelashStyle)styleNum.integerValue;
+    [[NosmaiSDK sharedInstance] applyEyelashWithStyle:style];
+
+    if (intensity) {
+      [[NosmaiSDK sharedInstance] setEyelashIntensity:intensity.floatValue];
+    }
+
+    result(@YES);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"EYELASH_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleSetEyelashIntensity:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  NSNumber* intensity = call.arguments[@"intensity"];
+  if (!intensity) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"Intensity value is required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] setEyelashIntensity:intensity.floatValue];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"EYELASH_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleRemoveEyelash:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] removeEyelash];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"EYELASH_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleHasEyelash:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result(@NO);
+    return;
+  }
+
+  @try {
+    BOOL hasEyelash = [NosmaiSDK sharedInstance].hasEyelash;
+    result(@(hasEyelash));
+  } @catch (NSException *exception) {
+    result(@NO);
+  }
+}
+
+#pragma mark - Eyebrow Methods
+
+- (void)handleApplyEyebrow:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before applying eyebrow"
+                               details:nil]);
+    return;
+  }
+
+  NSNumber* styleNum = call.arguments[@"style"];
+  NSNumber* intensity = call.arguments[@"intensity"];
+
+  if (!styleNum) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"Style is required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    NosmaiEyebrowStyle style = (NosmaiEyebrowStyle)styleNum.integerValue;
+    [[NosmaiSDK sharedInstance] applyEyebrowWithStyle:style
+                                           colorIndex:0];
+
+    if (intensity) {
+      [[NosmaiSDK sharedInstance] setEyebrowIntensity:intensity.floatValue];
+    }
+
+    result(@YES);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"EYEBROW_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleSetEyebrowIntensity:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  NSNumber* intensity = call.arguments[@"intensity"];
+  if (!intensity) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"Intensity value is required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] setEyebrowIntensity:intensity.floatValue];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"EYEBROW_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleRemoveEyebrow:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] removeEyebrow];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"EYEBROW_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleHasEyebrow:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result(@NO);
+    return;
+  }
+
+  @try {
+    BOOL hasEyebrow = [NosmaiSDK sharedInstance].hasEyebrow;
+    result(@(hasEyebrow));
+  } @catch (NSException *exception) {
+    result(@NO);
+  }
+}
+
+#pragma mark - Face Morphing Methods
+
+- (void)handleSetFaceSlimLevel:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  NSNumber* level = call.arguments[@"level"];
+  if (!level) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"Level value is required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] setFaceSlimLevel:level.floatValue];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"MORPHING_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleSetEyeSizeLevel:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  NSNumber* level = call.arguments[@"level"];
+  if (!level) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"Level value is required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] setEyeSizeLevel:level.floatValue];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"MORPHING_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleSetNoseSlimLevel:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  NSNumber* level = call.arguments[@"level"];
+  if (!level) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"Level value is required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] setNoseSlimLevel:level.floatValue];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"MORPHING_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleRemoveAllMorphing:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] removeAllMorphing];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"MORPHING_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+#pragma mark - Eye Coloring Methods
+
+- (void)handleSetEyeColor:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before setting eye color"
+                               details:nil]);
+    return;
+  }
+
+  NSNumber* r = call.arguments[@"r"];
+  NSNumber* g = call.arguments[@"g"];
+  NSNumber* b = call.arguments[@"b"];
+  NSNumber* intensity = call.arguments[@"intensity"];
+
+  if (!r || !g || !b) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"RGB values are required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] setEyeColorR:r.floatValue
+                                           g:g.floatValue
+                                           b:b.floatValue];
+
+    if (intensity) {
+      [[NosmaiSDK sharedInstance] setEyeColorIntensity:intensity.floatValue];
+    }
+
+    result(@YES);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"EYE_COLOR_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleSetEyeColorIntensity:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  NSNumber* intensity = call.arguments[@"intensity"];
+  if (!intensity) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"Intensity value is required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] setEyeColorIntensity:intensity.floatValue];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"EYE_COLOR_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleRemoveEyeColoring:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] removeEyeColoring];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"EYE_COLOR_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+#pragma mark - Utility Methods
+
+- (void)handleRemoveAllMakeup:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] removeAllMakeup];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"UTILITY_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleRemoveAllBeautyEffects:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiSDK sharedInstance] removeAllBeautyEffects];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"UTILITY_ERROR"
                                message:exception.reason
                                details:exception.userInfo]);
   }
@@ -1007,9 +1663,9 @@
                                details:@"Please call initWithLicense() first"]);
     return;
   }
-  
+
   dispatch_semaphore_wait(self.filterOperationSemaphore, DISPATCH_TIME_FOREVER);
-  
+
   @try {
     [[NosmaiCore shared].effects removeAllEffects];
     dispatch_semaphore_signal(self.filterOperationSemaphore);
@@ -1019,6 +1675,60 @@
     result([FlutterError errorWithCode:@"REMOVE_FILTERS_ERROR"
                                message:[NSString stringWithFormat:@"Failed to remove filters: %@", exception.reason]
                                details:exception.userInfo.description]);
+  }
+}
+
+- (void)handleClearAREffect:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiCore shared].effects clearAREffect];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"CLEAR_AR_EFFECT_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleClearFilter:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiCore shared].effects clearFilter];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"CLEAR_FILTER_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleClearAll:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiCore shared].effects clearAll];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"CLEAR_ALL_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
   }
 }
 
@@ -1074,6 +1784,31 @@
     self.cachedLocalFilters = filters;
     self.lastFilterCacheTime = cacheTime;
   });
+}
+
+/// Clear all local filters cache (both global cache and individual filter cache)
+- (void)clearLocalFiltersCacheInternal {
+  dispatch_barrier_async(self.cacheQueue, ^{
+    self.cachedLocalFilters = nil;
+    self.lastFilterCacheTime = nil;
+  });
+
+  // Recreate filter cache to clear individual filter entries
+  self.filterCache = [[NSCache alloc] init];
+  self.filterCache.countLimit = 100;
+  self.filterCache.totalCostLimit = 50 * 1024 * 1024;
+}
+
+/// Handle clearLocalFiltersCache method from Flutter
+- (void)handleClearLocalFiltersCache:(FlutterMethodCall*)call result:(FlutterResult)result {
+  @try {
+    [self clearLocalFiltersCacheInternal];
+    result(@YES);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"CACHE_CLEAR_ERROR"
+                               message:exception.reason
+                               details:nil]);
+  }
 }
 
 - (void)handleDetachCameraView:(FlutterMethodCall*)call result:(FlutterResult)result {
@@ -1178,13 +1913,47 @@
   
   [[NosmaiCore shared].effects applyEffect:effectPath completion:^(BOOL success, NSError *error) {
     dispatch_semaphore_signal(self.filterOperationSemaphore);
-    
+
     if (success) {
       result(@YES);
     } else {
       NSString *errorMessage = error ? error.localizedDescription : @"Failed to apply effect";
       NSString *errorDetails = [NSString stringWithFormat:@"Effect path: %@", effectPath];
       result([FlutterError errorWithCode:@"EFFECT_APPLY_FAILED"
+                                 message:errorMessage
+                                 details:errorDetails]);
+    }
+  }];
+}
+
+- (void)handleApplyFilter:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before applying filters"
+                               details:@"Please call initWithLicense() first"]);
+    return;
+  }
+
+  NSString* filterPath = call.arguments[@"filterPath"];
+
+  if (!filterPath || filterPath.length == 0) {
+    result([FlutterError errorWithCode:@"INVALID_FILTER_PATH"
+                               message:@"Invalid or missing filter path"
+                               details:@"A valid filter path is required to apply filters."]);
+    return;
+  }
+
+  dispatch_semaphore_wait(self.filterOperationSemaphore, DISPATCH_TIME_FOREVER);
+
+  [[NosmaiCore shared].effects applyFilter:filterPath completion:^(BOOL success, NSError *error) {
+    dispatch_semaphore_signal(self.filterOperationSemaphore);
+
+    if (success) {
+      result(@YES);
+    } else {
+      NSString *errorMessage = error ? error.localizedDescription : @"Failed to apply filter";
+      NSString *errorDetails = [NSString stringWithFormat:@"Filter path: %@", filterPath];
+      result([FlutterError errorWithCode:@"FILTER_APPLY_FAILED"
                                  message:errorMessage
                                  details:errorDetails]);
     }
@@ -1272,6 +2041,32 @@
   }];
 }
 
+- (void)handleRemoveCloudFilter:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  NSString* filterId = call.arguments[@"filterId"];
+  if (!filterId || filterId.length == 0) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"Filter ID is required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    BOOL success = [[NosmaiCore shared].effects removeCloudFilter:filterId];
+    result(@(success));
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"REMOVE_CLOUD_FILTER_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
 - (void)handleGetCloudFilters:(FlutterMethodCall*)call result:(FlutterResult)result {
   if (!self.isInitialized) {
     result([FlutterError errorWithCode:@"NOT_INITIALIZED"
@@ -1279,38 +2074,90 @@
                                details:@"Please call initWithLicense() first"]);
     return;
   }
-  
+
   if (![self isNetworkAvailable]) {
     result([FlutterError errorWithCode:@"NETWORK_UNAVAILABLE"
                                message:@"No internet connection available"
                                details:@"Cloud filters require an active internet connection. Please check your network settings and try again."]);
     return;
   }
-  
+
+  // Extract pagination parameters from arguments (all optional for backward compatibility)
+  NSDictionary *arguments = call.arguments;
+  NSString *filterType = nil;
+  NSNumber *page = nil;
+  NSNumber *limit = nil;
+  BOOL fetchAllPages = YES; // Default to YES for backward compatibility
+
+  if (arguments && [arguments isKindOfClass:[NSDictionary class]]) {
+    filterType = arguments[@"filterType"];
+    page = arguments[@"page"];
+    limit = arguments[@"limit"];
+    if (arguments[@"fetchAllPages"] != nil) {
+      fetchAllPages = [arguments[@"fetchAllPages"] boolValue];
+    }
+  }
+
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-    NSArray<NSDictionary *> *cloudFilters = [[NosmaiSDK sharedInstance] getCloudFilters];
-    
+    NSArray<NSDictionary *> *cloudFilters = nil;
+    NSDictionary *paginationInfo = nil;
+
+    // Check if NosmaiSDK supports the new paginated method
+    if (page != nil && [[NosmaiSDK sharedInstance] respondsToSelector:@selector(getCloudFiltersWithOptions:)]) {
+      // Use new paginated API
+      NosmaiCloudFilterRequestOptions *options = [NosmaiCloudFilterRequestOptions defaultOptions];
+      if (filterType) {
+        options.filterType = filterType;
+      }
+      options.page = [page integerValue];
+      options.limit = limit ? [limit integerValue] : 20;
+      options.fetchAllPages = fetchAllPages;
+
+      NSDictionary *paginatedResult = [[NosmaiSDK sharedInstance] getCloudFiltersWithOptions:options];
+      cloudFilters = paginatedResult[@"filters"];
+
+      // Extract pagination info
+      id paginationData = paginatedResult[@"pagination"];
+      if (paginationData && [paginationData isKindOfClass:[NSDictionary class]]) {
+        paginationInfo = (NSDictionary *)paginationData;
+      } else if (paginationData && [paginationData respondsToSelector:@selector(currentPage)]) {
+        // Handle NosmaiCloudFilterPaginationInfo object
+        NosmaiCloudFilterPaginationInfo *pagination = paginationData;
+        paginationInfo = @{
+          @"currentPage": @(pagination.currentPage),
+          @"totalPages": @(pagination.totalPages),
+          @"totalItems": @(pagination.totalFilters),
+          @"itemsPerPage": @(pagination.limit),
+          @"hasNextPage": @(pagination.hasNextPage),
+          @"hasPreviousPage": @(pagination.hasPreviousPage)
+        };
+      }
+    } else {
+      // Fallback to legacy API for backward compatibility
+      cloudFilters = [[NosmaiSDK sharedInstance] getCloudFilters];
+    }
+
     if (cloudFilters && cloudFilters.count > 0) {
       NSMutableArray *enhancedFilters = [NSMutableArray array];
-      
+
       for (NSDictionary *filter in cloudFilters) {
         NSMutableDictionary *enhancedFilter = [filter mutableCopy];
-        
+
         id pathValue = filter[@"path"];
         id localPathValue = filter[@"localPath"];
         NSString *filterPath = nil;
-        
+
         if ([pathValue isKindOfClass:[NSString class]]) {
           filterPath = pathValue;
         } else if ([localPathValue isKindOfClass:[NSString class]]) {
           filterPath = localPathValue;
         }
-        
+
         if (!filterPath || filterPath.length == 0) {
           NSString *filterId = filter[@"id"] ?: filter[@"filterId"];
           NSString *filterName = filter[@"name"];
           NSString *category = filter[@"filterCategory"];
-          
+
           if (filterId && filterName && category) {
             NSArray *paths = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES);
             if (paths.count > 0) {
@@ -1321,9 +2168,9 @@
                 [NSString stringWithFormat:@"%@_%@_%@.nosmai", category, normalizedName, filterId],
                 [NSString stringWithFormat:@"%@_%@.nosmai", category, filterId],
                 [NSString stringWithFormat:@"%@.nosmai", filterId],
-                [NSString stringWithFormat:@"special-effects_%@_%@.nosmai", normalizedName, filterId], 
+                [NSString stringWithFormat:@"special-effects_%@_%@.nosmai", normalizedName, filterId],
               ];
-              
+
               for (NSString *filename in possibleFilenames) {
                 NSString *possiblePath = [cloudFiltersDir stringByAppendingPathComponent:filename];
                 if ([[NSFileManager defaultManager] fileExistsAtPath:possiblePath]) {
@@ -1334,33 +2181,33 @@
             }
           }
         }
-        
+
         if (filter[@"filterCategory"] && ![filter[@"filterCategory"] isKindOfClass:[NSNull class]]) {
           enhancedFilter[@"filterCategory"] = filter[@"filterCategory"];
         }
-        
+
         if (enhancedFilter[@"type"]) {
           enhancedFilter[@"originalType"] = enhancedFilter[@"type"];
         }
         enhancedFilter[@"type"] = @"cloud";
-        
-        NSString *filterType = @"effect"; 
+
+        NSString *filterTypeValue = @"effect";
         NSString *filterCategory = filter[@"filterCategory"];
         if (filterCategory && [filterCategory isKindOfClass:[NSString class]]) {
           if ([filterCategory isEqualToString:@"cloud-filters"] || [filterCategory isEqualToString:@"fx-and-filters"]) {
-            filterType = @"filter";
+            filterTypeValue = @"filter";
           } else if ([filterCategory isEqualToString:@"beauty-effects"] || [filterCategory isEqualToString:@"special-effects"]) {
-            filterType = @"effect";
+            filterTypeValue = @"effect";
           }
         }
-        enhancedFilter[@"filterType"] = filterType;
-        
+        enhancedFilter[@"filterType"] = filterTypeValue;
+
         BOOL isDownloaded = NO;
-        
+
         if (filterPath && [[NSFileManager defaultManager] fileExistsAtPath:filterPath]) {
           isDownloaded = YES;
         }
-        
+
         if (isDownloaded && filterPath && [[NSFileManager defaultManager] fileExistsAtPath:filterPath]) {
           UIImage *previewImage = [[NosmaiSDK sharedInstance] loadPreviewImageForFilter:filterPath];
           if (previewImage) {
@@ -1371,16 +2218,16 @@
             }
           }
         }
-        
+
         enhancedFilter[@"isDownloaded"] = @(isDownloaded);
         if (isDownloaded && filterPath) {
           enhancedFilter[@"path"] = filterPath;
           enhancedFilter[@"localPath"] = filterPath;
         }
-        
+
         [enhancedFilters addObject:enhancedFilter];
       }
-      
+
       NSArray<NSDictionary *> *sanitizedFilters = [self sanitizeFiltersForFlutter:enhancedFilters];
       dispatch_async(dispatch_get_main_queue(), ^{
         if (!sanitizedFilters || sanitizedFilters.count == 0) {
@@ -1389,13 +2236,22 @@
                                      details:@"Cloud filters received but could not be processed properly."]);
           return;
         }
-        result(sanitizedFilters);
+
+        // Return dictionary with filters and optional pagination info
+        NSMutableDictionary *response = [NSMutableDictionary dictionary];
+        response[@"filters"] = sanitizedFilters;
+        if (paginationInfo) {
+          response[@"pagination"] = paginationInfo;
+        }
+        result(response);
       });
     } else {
       dispatch_async(dispatch_get_main_queue(), ^{
-        result([FlutterError errorWithCode:@"CLOUD_FILTERS_NOT_AVAILABLE"
-                                   message:@"Cloud filters are not available"
-                                   details:@"No cloud filters found. This could be due to server issues or your account may not have access to cloud filters."]);
+        // Return empty result with structure for consistency
+        result(@{
+          @"filters": @[],
+          @"pagination": paginationInfo ?: [NSNull null]
+        });
       });
     }
   });
@@ -1408,26 +2264,32 @@
                                details:@"Please call initWithLicense() first"]);
     return;
   }
-  
+
+  // Check for forceRefresh parameter
+  BOOL forceRefresh = NO;
+  if (call.arguments && [call.arguments isKindOfClass:[NSDictionary class]]) {
+    NSDictionary *args = call.arguments;
+    forceRefresh = [args[@"forceRefresh"] boolValue];
+  }
+
+  // Clear cache if forceRefresh requested
+  if (forceRefresh) {
+    [self clearLocalFiltersCacheInternal];
+  }
+
   @try {
-    NSArray<NSDictionary *> *filters = [self getFlutterLocalFilters];
-    
-    if (!filters) {
-      result([FlutterError errorWithCode:@"FILTER_DISCOVERY_FAILED"
-                                 message:@"Failed to discover local filters"
-                                 details:@"No local filters found in app bundle. Check if filters are properly included in assets folder."]);
+    NSArray<NSDictionary *> *allFilters = [self getFlutterLocalFilters];
+
+    if (!allFilters) {
+      result(@[]);
       return;
     }
-    
+
+    // Filter by filterType "filter" only (color grading/LUT filters)
+    NSArray<NSDictionary *> *filters = [self filterLocalFiltersByType:allFilters filterType:@"filter"];
     NSArray<NSDictionary *> *sanitizedFilters = [self sanitizeFiltersForFlutter:filters];
-    if (!sanitizedFilters || sanitizedFilters.count == 0) {
-      result([FlutterError errorWithCode:@"FILTER_PROCESSING_FAILED"
-                                 message:@"Failed to process local filters"
-                                 details:@"Local filters found but could not be processed. Check filter file integrity."]);
-      return;
-    }
-    
-    result(sanitizedFilters);
+
+    result(sanitizedFilters ?: @[]);
   } @catch (NSException *exception) {
     result([FlutterError errorWithCode:@"FILTER_LOAD_ERROR"
                                message:[NSString stringWithFormat:@"Error loading local filters: %@", exception.reason]
@@ -1435,74 +2297,189 @@
   }
 }
 
-
-
-- (void)handleGetFilters:(FlutterMethodCall*)call result:(FlutterResult)result {
+- (void)handleGetLocalEffects:(FlutterMethodCall*)call result:(FlutterResult)result {
   if (!self.isInitialized) {
     result([FlutterError errorWithCode:@"NOT_INITIALIZED"
-                               message:@"SDK must be initialized before getting filters"
-                               details:nil]);
+                               message:@"SDK must be initialized before getting local effects"
+                               details:@"Please call initWithLicense() first"]);
     return;
   }
-  dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-    
-    NSDictionary<NSString*, NSArray<NSDictionary*>*> *organizedFilters = [[NosmaiSDK sharedInstance] getInitialFilters];
-    
-    NSMutableArray *allFilters = [NSMutableArray array];
-    for (NSString *filterType in organizedFilters.allKeys) {
-      NSArray<NSDictionary*> *filtersOfType = organizedFilters[filterType];
-      
-      for (NSDictionary *filter in filtersOfType) {
-        NSMutableDictionary *enhancedFilter = [filter mutableCopy];
-        
-        if (!enhancedFilter[@"name"] || [enhancedFilter[@"name"] isKindOfClass:[NSNull class]]) {
-          continue;
-        }
-        
-        enhancedFilter[@"filterType"] = filterType;
-        
-        id pathValue = filter[@"localPath"] ?: filter[@"path"];
-        if ([pathValue isKindOfClass:[NSString class]] && [[NSFileManager defaultManager] fileExistsAtPath:pathValue]) {
-          UIImage *previewImage = [[NosmaiSDK sharedInstance] loadPreviewImageForFilter:pathValue];
-          if (previewImage) {
-            NSData *imageData = UIImageJPEGRepresentation(previewImage, 0.7);
-            if (imageData) {
-              NSString *base64String = [imageData base64EncodedStringWithOptions:0];
-              enhancedFilter[@"previewImageBase64"] = base64String;
-            }
-          }
-        }
-        
-        [allFilters addObject:enhancedFilter];
-      }
-    }
-    
-    NSArray<NSDictionary *> *localFilters = [self getFlutterLocalFilters];
-    if (localFilters.count > 0) {
-      [allFilters addObjectsFromArray:localFilters];
-    }
 
-    NSArray *sanitizedFilters = [self sanitizeFiltersForFlutter:allFilters];
-
-    
-
-    dispatch_async(dispatch_get_main_queue(), ^{
-      result(sanitizedFilters ?: @[]);
-      
-      if ([self isNetworkAvailable]) {
-        [[NosmaiSDK sharedInstance] fetchCloudFilters];
-      } else {
-      }
-    });
-  });
+  @try {
+    NSArray<NSDictionary *> *allFilters = [self getFlutterLocalFilters];
+    NSArray<NSDictionary *> *effects = [self filterLocalFiltersByType:allFilters filterType:@"effect"];
+    NSArray<NSDictionary *> *sanitizedEffects = [self sanitizeFiltersForFlutter:effects];
+    result(sanitizedEffects);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"FILTER_LOAD_ERROR"
+                               message:[NSString stringWithFormat:@"Error loading local effects: %@", exception.reason]
+                               details:exception.userInfo.description]);
+  }
 }
 
+- (void)handleGetLocalBackgrounds:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before getting local backgrounds"
+                               details:@"Please call initWithLicense() first"]);
+    return;
+  }
 
+  @try {
+    NSArray<NSDictionary *> *allFilters = [self getFlutterLocalFilters];
+    NSArray<NSDictionary *> *backgrounds = [self filterLocalFiltersByType:allFilters filterType:@"background"];
+    NSArray<NSDictionary *> *sanitizedBackgrounds = [self sanitizeFiltersForFlutter:backgrounds];
+    result(sanitizedBackgrounds);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"FILTER_LOAD_ERROR"
+                               message:[NSString stringWithFormat:@"Error loading local backgrounds: %@", exception.reason]
+                               details:exception.userInfo.description]);
+  }
+}
+
+- (void)handleGetLocalBeautyEffects:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before getting local beauty effects"
+                               details:@"Please call initWithLicense() first"]);
+    return;
+  }
+
+  @try {
+    NSArray<NSDictionary *> *allFilters = [self getFlutterLocalFilters];
+    NSArray<NSDictionary *> *beautyEffects = [self filterLocalFiltersByType:allFilters filterType:@"beautyEffect"];
+    NSArray<NSDictionary *> *sanitizedBeautyEffects = [self sanitizeFiltersForFlutter:beautyEffects];
+    result(sanitizedBeautyEffects);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"FILTER_LOAD_ERROR"
+                               message:[NSString stringWithFormat:@"Error loading local beauty effects: %@", exception.reason]
+                               details:exception.userInfo.description]);
+  }
+}
+
+#pragma mark - Filter Type Helpers
+
+- (NSArray<NSDictionary *> *)filterLocalFiltersByType:(NSArray<NSDictionary *> *)filters filterType:(NSString *)filterType {
+  if (!filters || filters.count == 0) return @[];
+
+  NSMutableArray *filteredResults = [NSMutableArray array];
+
+  for (NSDictionary *filterInfo in filters) {
+    NSString *type = filterInfo[@"filterType"] ?: @"effect";
+    if ([type isEqualToString:filterType]) {
+      [filteredResults addObject:filterInfo];
+    }
+  }
+
+  return [filteredResults copy];
+}
+
+- (void)handleValidateLocalFilters:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before validating local filters"
+                               details:@"Please call initWithLicense() first"]);
+    return;
+  }
+
+  @try {
+    NSMutableArray *validationResults = [NSMutableArray array];
+    NSFileManager *fileManager = [NSFileManager defaultManager];
+    NSString *basePath = [self getNosmaiFiltersBasePath];
+
+    if (!basePath) {
+      // No base path found - return empty results with warning
+      result(@[]);
+      return;
+    }
+
+    NSError *error = nil;
+    NSArray *contents = [fileManager contentsOfDirectoryAtPath:basePath error:&error];
+
+    if (error || !contents) {
+      result(@[]);
+      return;
+    }
+
+    for (NSString *folderName in contents) {
+      // Skip hidden files
+      if ([folderName hasPrefix:@"."]) continue;
+
+      NSString *folderPath = [basePath stringByAppendingPathComponent:folderName];
+
+      BOOL isDirectory = NO;
+      if (![fileManager fileExistsAtPath:folderPath isDirectory:&isDirectory] || !isDirectory) {
+        continue;
+      }
+
+      NSMutableDictionary *validationResult = [NSMutableDictionary dictionary];
+      validationResult[@"folderName"] = folderName;
+      NSMutableArray *errors = [NSMutableArray array];
+      NSMutableArray *warnings = [NSMutableArray array];
+
+      // Check for .nosmai file
+      NSString *nosmaiPath = [self findNosmaiFileInFolder:folderPath];
+      if (nosmaiPath) {
+        validationResult[@"nosmaiPath"] = nosmaiPath;
+      } else {
+        [errors addObject:@"Missing .nosmai file - filter cannot be loaded"];
+      }
+
+      // Check for manifest file
+      NSString *manifestPath = [self findManifestFileInFolder:folderPath filterName:folderName];
+      if (manifestPath) {
+        validationResult[@"manifestPath"] = manifestPath;
+
+        // Validate manifest content
+        NSData *jsonData = [NSData dataWithContentsOfFile:manifestPath];
+        if (jsonData) {
+          NSError *jsonError = nil;
+          NSDictionary *manifest = [NSJSONSerialization JSONObjectWithData:jsonData options:0 error:&jsonError];
+          if (jsonError) {
+            [errors addObject:[NSString stringWithFormat:@"Invalid manifest JSON: %@", jsonError.localizedDescription]];
+          } else {
+            // Check for recommended fields
+            if (!manifest[@"displayName"]) {
+              [warnings addObject:@"Missing 'displayName' in manifest - folder name will be used"];
+            }
+            if (!manifest[@"id"]) {
+              [warnings addObject:@"Missing 'id' in manifest - folder name will be used"];
+            }
+          }
+        } else {
+          [errors addObject:@"Could not read manifest file"];
+        }
+      } else {
+        [warnings addObject:@"Missing manifest.json - default metadata will be used"];
+      }
+
+      // Check for preview image
+      NSString *previewPath = [self findPreviewFileInFolder:folderPath filterName:folderName];
+      if (previewPath) {
+        validationResult[@"previewPath"] = previewPath;
+      } else {
+        [warnings addObject:@"No preview image found - SDK will attempt to extract from filter"];
+      }
+
+      validationResult[@"errors"] = errors;
+      validationResult[@"warnings"] = warnings;
+      validationResult[@"isValid"] = @(errors.count == 0);
+
+      [validationResults addObject:validationResult];
+    }
+
+    result(validationResults);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"VALIDATION_ERROR"
+                               message:[NSString stringWithFormat:@"Error validating local filters: %@", exception.reason]
+                               details:exception.userInfo.description]);
+  }
+}
 
 - (NSArray<NSDictionary *> *)getFlutterLocalFilters {
-  NSTimeInterval cacheValidDuration = 5 * 60; 
+  NSTimeInterval cacheValidDuration = 5 * 60;
   NSDate *now = [NSDate date];
-  
+
   NSArray *cachedFilters = [self getCachedLocalFilters];
   NSDate *lastCacheTime = [self getLastFilterCacheTime];
 
@@ -1516,6 +2493,8 @@
   NSArray *discoveredFilterNames = [self discoverNosmaiFiltersInAssets];
   
   
+  NSString *basePath = [self getNosmaiFiltersBasePath];
+
   for (NSString *filterName in discoveredFilterNames) {
     NSString *cacheKey = [NSString stringWithFormat:@"local_filter_%@", filterName];
     NSDictionary *cachedFilterInfo = [self.filterCache objectForKey:cacheKey];
@@ -1525,17 +2504,21 @@
       continue;
     }
 
-    NSString *manifestAssetKey = [FlutterDartProject lookupKeyForAsset:[NSString stringWithFormat:@"assets/nosmai_filters/%@/%@_manifest.json", filterName, filterName]];
-    NSString *manifestPath = [[NSBundle mainBundle] pathForResource:manifestAssetKey ofType:nil];
+    NSString *folderPath = [basePath stringByAppendingPathComponent:filterName];
 
-    NSString *nosmaiAssetKey = [FlutterDartProject lookupKeyForAsset:[NSString stringWithFormat:@"assets/nosmai_filters/%@/%@.nosmai", filterName, filterName]];
-    NSString *nosmaiPath = [[NSBundle mainBundle] pathForResource:nosmaiAssetKey ofType:nil];
+    // FLEXIBLE: Use helper methods to find files with flexible naming
+    NSString *nosmaiPath = [self findNosmaiFileInFolder:folderPath];
+    NSString *manifestPath = [self findManifestFileInFolder:folderPath filterName:filterName];
+    NSString *previewPath = [self findPreviewFileInFolder:folderPath filterName:filterName];
 
-    NSString *previewAssetKey = [FlutterDartProject lookupKeyForAsset:[NSString stringWithFormat:@"assets/nosmai_filters/%@/%@_preview.png", filterName, filterName]];
-    NSString *previewPath = [[NSBundle mainBundle] pathForResource:previewAssetKey ofType:nil];
+    // Fallback to Flutter asset lookup if direct path not found
+    if (!nosmaiPath) {
+      NSString *nosmaiAssetKey = [FlutterDartProject lookupKeyForAsset:[NSString stringWithFormat:@"assets/nosmai_filters/%@/%@.nosmai", filterName, filterName]];
+      nosmaiPath = [[NSBundle mainBundle] pathForResource:nosmaiAssetKey ofType:nil];
+    }
 
     if (!nosmaiPath || ![[NSFileManager defaultManager] fileExistsAtPath:nosmaiPath]) {
-      NSLog(@"Error: Missing .nosmai file for filter '%@'", filterName);
+      NSLog(@"Warning: No .nosmai file found for filter '%@' in folder or assets", filterName);
       continue;
     }
 
@@ -1562,14 +2545,26 @@
         filterInfo[@"id"] = filterName;
         filterInfo[@"name"] = filterName;
         filterInfo[@"displayName"] = [self createDisplayNameFromFilterName:filterName];
+        filterInfo[@"description"] = @"";
         filterInfo[@"filterType"] = @"effect";
+        filterInfo[@"version"] = @"1.0.0";
+        filterInfo[@"author"] = @"";
+        filterInfo[@"tags"] = @[];
+        filterInfo[@"minSDKVersion"] = @"1.0.0";
+        filterInfo[@"created"] = @"";
       }
     } else {
       NSLog(@"Warning: Missing manifest.json for filter '%@', using defaults", filterName);
       filterInfo[@"id"] = filterName;
       filterInfo[@"name"] = filterName;
       filterInfo[@"displayName"] = [self createDisplayNameFromFilterName:filterName];
+      filterInfo[@"description"] = @"";
       filterInfo[@"filterType"] = @"effect";
+      filterInfo[@"version"] = @"1.0.0";
+      filterInfo[@"author"] = @"";
+      filterInfo[@"tags"] = @[];
+      filterInfo[@"minSDKVersion"] = @"1.0.0";
+      filterInfo[@"created"] = @"";
     }
 
     filterInfo[@"path"] = nosmaiPath;
@@ -1694,7 +2689,24 @@
   if (frameworkFilter[@"previewImageBase64"]) {
     pluginFilter[@"previewImageBase64"] = frameworkFilter[@"previewImageBase64"];
   }
-  
+
+  // Local filter manifest fields
+  if (frameworkFilter[@"version"]) {
+    pluginFilter[@"version"] = frameworkFilter[@"version"];
+  }
+  if (frameworkFilter[@"author"]) {
+    pluginFilter[@"author"] = frameworkFilter[@"author"];
+  }
+  if (frameworkFilter[@"tags"]) {
+    pluginFilter[@"tags"] = frameworkFilter[@"tags"];
+  }
+  if (frameworkFilter[@"minSDKVersion"]) {
+    pluginFilter[@"minSDKVersion"] = frameworkFilter[@"minSDKVersion"];
+  }
+  if (frameworkFilter[@"created"]) {
+    pluginFilter[@"created"] = frameworkFilter[@"created"];
+  }
+
   return [pluginFilter copy];
 }
 
@@ -2108,11 +3120,78 @@
 
 #pragma mark - Helper Methods
 
-- (NSArray<NSString *> *)discoverNosmaiFiltersInAssets {
-  NSMutableArray *filterNames = [NSMutableArray array];
+#pragma mark - Flexible File Finding Helpers
+
+/// Find the first .nosmai file in a folder (flexible naming)
+- (NSString *)findNosmaiFileInFolder:(NSString *)folderPath {
+  NSFileManager *fileManager = [NSFileManager defaultManager];
+  NSError *error = nil;
+  NSArray *contents = [fileManager contentsOfDirectoryAtPath:folderPath error:&error];
+
+  if (error || !contents) return nil;
+
+  for (NSString *fileName in contents) {
+    if ([fileName.lowercaseString hasSuffix:@".nosmai"]) {
+      return [folderPath stringByAppendingPathComponent:fileName];
+    }
+  }
+  return nil;
+}
+
+/// Find manifest file with flexible naming: {name}_manifest.json, manifest.json
+- (NSString *)findManifestFileInFolder:(NSString *)folderPath filterName:(NSString *)filterName {
   NSFileManager *fileManager = [NSFileManager defaultManager];
 
+  // Try different naming patterns in order of preference
+  NSArray *patterns = @[
+    [NSString stringWithFormat:@"%@_manifest.json", filterName],
+    @"manifest.json",
+    [NSString stringWithFormat:@"%@-manifest.json", filterName],
+    [NSString stringWithFormat:@"%@.manifest.json", filterName]
+  ];
+
+  for (NSString *pattern in patterns) {
+    NSString *path = [folderPath stringByAppendingPathComponent:pattern];
+    if ([fileManager fileExistsAtPath:path]) {
+      return path;
+    }
+  }
+  return nil;
+}
+
+/// Find preview image with flexible naming: {name}_preview.png, preview.png, thumbnail.png, icon.png
+- (NSString *)findPreviewFileInFolder:(NSString *)folderPath filterName:(NSString *)filterName {
+  NSFileManager *fileManager = [NSFileManager defaultManager];
+
+  // Try different naming patterns and extensions
+  NSArray *names = @[
+    [NSString stringWithFormat:@"%@_preview", filterName],
+    @"preview",
+    @"thumbnail",
+    @"icon",
+    [NSString stringWithFormat:@"%@-preview", filterName],
+    filterName
+  ];
+
+  NSArray *extensions = @[@"png", @"jpg", @"jpeg", @"webp"];
+
+  for (NSString *name in names) {
+    for (NSString *ext in extensions) {
+      NSString *fileName = [NSString stringWithFormat:@"%@.%@", name, ext];
+      NSString *path = [folderPath stringByAppendingPathComponent:fileName];
+      if ([fileManager fileExistsAtPath:path]) {
+        return path;
+      }
+    }
+  }
+  return nil;
+}
+
+/// Get the base path for nosmai_filters folder
+- (NSString *)getNosmaiFiltersBasePath {
+  NSFileManager *fileManager = [NSFileManager defaultManager];
   NSString *bundlePath = [[NSBundle mainBundle] bundlePath];
+
   NSArray *potentialPaths = @[
     @"flutter_assets/assets/nosmai_filters",
     @"Frameworks/App.framework/flutter_assets/assets/nosmai_filters",
@@ -2121,26 +3200,40 @@
 
   for (NSString *relativePath in potentialPaths) {
     NSString *fullPath = [bundlePath stringByAppendingPathComponent:relativePath];
-
     if ([fileManager fileExistsAtPath:fullPath]) {
-      NSError *error = nil;
-      NSArray *contents = [fileManager contentsOfDirectoryAtPath:fullPath error:&error];
+      return fullPath;
+    }
+  }
+  return nil;
+}
 
-      if (!error && contents) {
-        for (NSString *folderName in contents) {
-          if ([folderName hasPrefix:@"."]) continue; 
+#pragma mark - Filter Discovery
 
-          NSString *folderPath = [fullPath stringByAppendingPathComponent:folderName];
+- (NSArray<NSString *> *)discoverNosmaiFiltersInAssets {
+  NSMutableArray *filterNames = [NSMutableArray array];
+  NSFileManager *fileManager = [NSFileManager defaultManager];
 
-          BOOL isDirectory = NO;
-          if ([fileManager fileExistsAtPath:folderPath isDirectory:&isDirectory] && isDirectory) {
-            NSString *nosmaiFile = [folderPath stringByAppendingPathComponent:[NSString stringWithFormat:@"%@.nosmai", folderName]];
-            NSString *manifestFile = [folderPath stringByAppendingPathComponent:[NSString stringWithFormat:@"%@_manifest.json", folderName]];
+  NSString *basePath = [self getNosmaiFiltersBasePath];
 
-            if ([fileManager fileExistsAtPath:nosmaiFile] && [fileManager fileExistsAtPath:manifestFile]) {
-              if (![filterNames containsObject:folderName]) {
-                [filterNames addObject:folderName];
-              }
+  if (basePath) {
+    NSError *error = nil;
+    NSArray *contents = [fileManager contentsOfDirectoryAtPath:basePath error:&error];
+
+    if (!error && contents) {
+      for (NSString *folderName in contents) {
+        // Skip hidden files/folders
+        if ([folderName hasPrefix:@"."]) continue;
+
+        NSString *folderPath = [basePath stringByAppendingPathComponent:folderName];
+
+        BOOL isDirectory = NO;
+        if ([fileManager fileExistsAtPath:folderPath isDirectory:&isDirectory] && isDirectory) {
+          // FLEXIBLE: Find ANY .nosmai file in the folder (manifest NOT required)
+          NSString *nosmaiFile = [self findNosmaiFileInFolder:folderPath];
+
+          if (nosmaiFile) {
+            if (![filterNames containsObject:folderName]) {
+              [filterNames addObject:folderName];
             }
           }
         }
@@ -2148,24 +3241,22 @@
     }
   }
 
+  // Fallback: search in bundle resources if no filters found
   if (filterNames.count == 0) {
     NSBundle *mainBundle = [NSBundle mainBundle];
-    NSArray *allPaths = [mainBundle pathsForResourcesOfType:@"json" inDirectory:nil];
+    NSArray *allPaths = [mainBundle pathsForResourcesOfType:@"nosmai" inDirectory:nil];
 
     for (NSString *path in allPaths) {
-      if ([path containsString:@"manifest.json"] && [path containsString:@"nosmai_filters"]) {
+      if ([path containsString:@"nosmai_filters"]) {
         NSArray *components = [path componentsSeparatedByString:@"/"];
         for (NSInteger i = 0; i < components.count - 1; i++) {
           if ([components[i] isEqualToString:@"nosmai_filters"] && i + 1 < components.count) {
-            NSString *fileName = components.lastObject;
+            NSString *filterFolderName = components[i + 1];
 
-            if ([fileName hasSuffix:@"_manifest.json"]) {
-              NSString *filterName = [fileName stringByReplacingOccurrencesOfString:@"_manifest.json" withString:@""];
-
-              if (filterName.length > 0 && ![filterNames containsObject:filterName]) {
-                [filterNames addObject:filterName];
-              }
+            if (filterFolderName.length > 0 && ![filterNames containsObject:filterFolderName]) {
+              [filterNames addObject:filterFolderName];
             }
+            break;
           }
         }
       }
@@ -2873,6 +3964,119 @@ static dispatch_once_t _flipCIContextOnceToken;
     }
 
     NSLog(@"✅ External frame mode reset complete");
+}
+
+#pragma mark - Background Segmentation Methods
+
+- (void)handleIsAdvancedFiltersEnabled:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before checking license features"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    BOOL isEnabled = [[NosmaiCore shared].effects isAdvancedFiltersEnabled];
+    result(@(isEnabled));
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"LICENSE_CHECK_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleSetBackgroundSegmentation:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before setting background segmentation"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    NSDictionary *arguments = call.arguments;
+    NSString *mode = arguments[@"mode"];
+
+    if (!mode) {
+      result([FlutterError errorWithCode:@"INVALID_PARAMETER"
+                                 message:@"Background segmentation mode is required"
+                                 details:nil]);
+      return;
+    }
+
+    NosmaiBackgroundSegmentationConfig *config = [[NosmaiBackgroundSegmentationConfig alloc] init];
+
+    if ([mode isEqualToString:@"color"]) {
+      config.mode = NosmaiBackgroundSegmentationModeColor;
+
+      // Extract color components
+      NSNumber *red = arguments[@"colorRed"];
+      NSNumber *green = arguments[@"colorGreen"];
+      NSNumber *blue = arguments[@"colorBlue"];
+      NSNumber *alpha = arguments[@"colorAlpha"];
+
+      if (red && green && blue) {
+        CGFloat r = [red floatValue];
+        CGFloat g = [green floatValue];
+        CGFloat b = [blue floatValue];
+        CGFloat a = alpha ? [alpha floatValue] : 1.0;
+
+        config.replacementColor = [UIColor colorWithRed:r green:g blue:b alpha:a];
+      } else {
+        result([FlutterError errorWithCode:@"INVALID_PARAMETER"
+                                   message:@"Color values (colorRed, colorGreen, colorBlue) are required for color mode"
+                                   details:nil]);
+        return;
+      }
+    } else if ([mode isEqualToString:@"image"]) {
+      config.mode = NosmaiBackgroundSegmentationModeImage;
+
+      FlutterStandardTypedData *imageData = arguments[@"imageData"];
+      if (imageData) {
+        UIImage *image = [UIImage imageWithData:imageData.data];
+        if (image) {
+          config.replacementImage = image;
+        } else {
+          result([FlutterError errorWithCode:@"INVALID_PARAMETER"
+                                     message:@"Failed to create image from provided data"
+                                     details:nil]);
+          return;
+        }
+      } else {
+        result([FlutterError errorWithCode:@"INVALID_PARAMETER"
+                                   message:@"Image data is required for image mode"
+                                   details:nil]);
+        return;
+      }
+    } else if ([mode isEqualToString:@"video"]) {
+      config.mode = NosmaiBackgroundSegmentationModeVideo;
+
+      NSString *videoPath = arguments[@"videoPath"];
+      if (videoPath && videoPath.length > 0) {
+        config.replacementVideoURL = [NSURL fileURLWithPath:videoPath];
+      } else {
+        result([FlutterError errorWithCode:@"INVALID_PARAMETER"
+                                   message:@"Video path is required for video mode"
+                                   details:nil]);
+        return;
+      }
+    } else {
+      result([FlutterError errorWithCode:@"INVALID_PARAMETER"
+                                 message:[NSString stringWithFormat:@"Unknown background segmentation mode: %@", mode]
+                                 details:nil]);
+      return;
+    }
+
+    // Apply the configuration
+    [[NosmaiCore shared].effects setBackgroundSegmentation:config];
+    result(@(YES));
+
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"BACKGROUND_SEGMENTATION_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
 }
 
 @end

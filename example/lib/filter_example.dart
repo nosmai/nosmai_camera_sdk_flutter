@@ -57,7 +57,7 @@ class _MetadataFilterExampleState extends State<MetadataFilterExample> {
     setState(() => _isLoading = true);
 
     try {
-      final filters = await _nosmai.getFilters();
+      final filters = await _nosmai.getLocalFilters();
       final organized = _organizeFiltersByCategory(filters);
 
       setState(() {

@@ -1,5 +1,6 @@
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import '../types/enums.dart';
+import '../types/models.dart';
 import 'method_channel.dart';
 
 /// The interface that implementations of nosmai_camera_sdk must implement.
@@ -50,9 +51,24 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
     throw UnimplementedError('switchCamera() has not been implemented.');
   }
 
-  /// Remove all applied filters
+  /// Remove all applied filters (AR effects + regular filters)
   Future<void> removeAllFilters() {
     throw UnimplementedError('removeAllFilters() has not been implemented.');
+  }
+
+  /// Clear only the AR effect (keeps regular filter, beauty, background)
+  Future<void> clearAREffect() {
+    throw UnimplementedError('clearAREffect() has not been implemented.');
+  }
+
+  /// Clear only the regular filter (keeps AR effect, beauty, background)
+  Future<void> clearFilter() {
+    throw UnimplementedError('clearFilter() has not been implemented.');
+  }
+
+  /// Clear everything - AR effects, filters, beauty, background (nuclear option)
+  Future<void> clearAll() {
+    throw UnimplementedError('clearAll() has not been implemented.');
   }
 
   /// Set preview view (iOS only)
@@ -81,10 +97,37 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
   }
 
   // New Advanced Features
+
+  /// Apply AR effect (.nosmai file) - clears beauty/background
   Future<bool> applyEffect(String effectPath) {
     throw UnimplementedError('applyEffect() has not been implemented.');
   }
 
+  /// Apply regular filter (.nosmai file) - preserves beauty/background
+  Future<bool> applyFilter(String filterPath) {
+    throw UnimplementedError('applyFilter() has not been implemented.');
+  }
+
+  /// Get cloud filters with optional pagination support
+  ///
+  /// [filterType] - Filter by type using [NosmaiCloudFilterType] enum (null = all types)
+  /// [page] - Page number (null = fetch all pages for backward compatibility)
+  /// [limit] - Items per page (default: 20)
+  /// [fetchAllPages] - If true, fetches all pages (default: true for backward compatibility)
+  ///
+  /// Returns a Map containing:
+  /// - 'filters': List of filter data
+  /// - 'pagination': Pagination info (only when page is specified)
+  Future<Map<String, dynamic>> getCloudFiltersWithOptions({
+    NosmaiCloudFilterType? filterType,
+    int? page,
+    int? limit,
+    bool fetchAllPages = true,
+  }) {
+    throw UnimplementedError('getCloudFiltersWithOptions() has not been implemented.');
+  }
+
+  /// Get cloud filters (backward compatible - fetches all filters)
   Future<List<dynamic>> getCloudFilters() {
     throw UnimplementedError('getCloudFilters() has not been implemented.');
   }
@@ -93,12 +136,39 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
     throw UnimplementedError('downloadCloudFilter() has not been implemented.');
   }
 
-  Future<List<dynamic>> getLocalFilters() {
+  /// Remove a downloaded cloud filter from local storage
+  Future<bool> removeCloudFilter(String filterId) {
+    throw UnimplementedError('removeCloudFilter() has not been implemented.');
+  }
+
+  Future<List<dynamic>> getLocalFilters({bool forceRefresh = false}) {
     throw UnimplementedError('getLocalFilters() has not been implemented.');
   }
 
-  Future<List<dynamic>> getFilters() {
-    throw UnimplementedError('getFilters() has not been implemented.');
+  /// Get local effects (AR effects, masks, etc.) with filterType "effect"
+  Future<List<dynamic>> getLocalEffects() {
+    throw UnimplementedError('getLocalEffects() has not been implemented.');
+  }
+
+  /// Get local backgrounds with filterType "background"
+  Future<List<dynamic>> getLocalBackgrounds() {
+    throw UnimplementedError('getLocalBackgrounds() has not been implemented.');
+  }
+
+  /// Get local beauty effects with filterType "beautyEffect"
+  Future<List<dynamic>> getLocalBeautyEffects() {
+    throw UnimplementedError('getLocalBeautyEffects() has not been implemented.');
+  }
+
+  /// Clear the local filters cache
+  Future<bool> clearLocalFiltersCache() {
+    throw UnimplementedError(
+        'clearLocalFiltersCache() has not been implemented.');
+  }
+
+  /// Validate local filters and return detailed error/warning information
+  Future<List<dynamic>> validateLocalFilters() {
+    throw UnimplementedError('validateLocalFilters() has not been implemented.');
   }
 
   // Recording Features
@@ -166,14 +236,6 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
     throw UnimplementedError('applyRGBFilter() has not been implemented.');
   }
 
-  Future<void> applyLipstick(double intensity) {
-    throw UnimplementedError('applyLipstick() has not been implemented.');
-  }
-
-  Future<void> applyBlusher(double intensity) {
-    throw UnimplementedError('applyBlusher() has not been implemented.');
-  }
-
   Future<void> applySkinSmoothing(double level) {
     throw UnimplementedError('applySkinSmoothing() has not been implemented.');
   }
@@ -182,25 +244,8 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
     throw UnimplementedError('applySkinWhitening() has not been implemented.');
   }
 
-  Future<void> applyFaceSlimming(double level) {
-    throw UnimplementedError('applyFaceSlimming() has not been implemented.');
-  }
-
-  Future<void> applyEyeEnlargement(double level) {
-    throw UnimplementedError('applyEyeEnlargement() has not been implemented.');
-  }
-
-  Future<void> applyNoseSize(double level) {
-    throw UnimplementedError('applyNoseSize() has not been implemented.');
-  }
-
   Future<void> applySharpening(double level) {
     throw UnimplementedError('applySharpening() has not been implemented.');
-  }
-
-  Future<void> applyMakeupBlendLevel(String filterName, double level) {
-    throw UnimplementedError(
-        'applyMakeupBlendLevel() has not been implemented.');
   }
 
   Future<void> applyGrayscaleFilter() {
@@ -222,10 +267,6 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
       required double saturation,
       required double brightness}) {
     throw UnimplementedError('adjustHSB() has not been implemented.');
-  }
-
-  Future<void> resetHSBFilter() {
-    throw UnimplementedError('resetHSBFilter() has not been implemented.');
   }
 
   Future<void> removeBuiltInFilters() {
@@ -313,5 +354,210 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
   /// Clear the current render surface and release the texture (Android only)
   Future<void> clearRenderSurface(int textureId) {
     throw UnimplementedError('clearRenderSurface() has not been implemented.');
+  }
+
+  // Background Segmentation Methods
+
+  /// Check if advanced filters (background segmentation) are enabled in the license
+  Future<bool> isAdvancedFiltersEnabled() {
+    throw UnimplementedError(
+        'isAdvancedFiltersEnabled() has not been implemented.');
+  }
+
+  /// Apply background segmentation with the given configuration
+  Future<bool> setBackgroundSegmentation(
+      NosmaiBackgroundSegmentationConfig config) {
+    throw UnimplementedError(
+        'setBackgroundSegmentation() has not been implemented.');
+  }
+
+  // Lipstick Methods
+
+  /// Apply lipstick with style
+  Future<bool> applyLipstick({
+    required NosmaiLipstickStyle style,
+    double intensity = 0.5,
+  }) {
+    throw UnimplementedError('applyLipstick() has not been implemented.');
+  }
+
+  /// Set lipstick intensity
+  Future<void> setLipstickIntensity(double intensity) {
+    throw UnimplementedError(
+        'setLipstickIntensity() has not been implemented.');
+  }
+
+  /// Remove lipstick effect
+  Future<void> removeLipstick() {
+    throw UnimplementedError('removeLipstick() has not been implemented.');
+  }
+
+  /// Check if lipstick is currently applied
+  Future<bool> hasLipstick() {
+    throw UnimplementedError('hasLipstick() has not been implemented.');
+  }
+
+  /// Get available lipstick colors
+  Future<List<Map<String, dynamic>>> getLipstickColors() {
+    throw UnimplementedError('getLipstickColors() has not been implemented.');
+  }
+
+  // Eyeshadow Methods
+
+  /// Apply eyeshadow with style
+  Future<bool> applyEyeshadow({
+    required NosmaiEyeshadowStyle style,
+    double intensity = 0.5,
+  }) {
+    throw UnimplementedError('applyEyeshadow() has not been implemented.');
+  }
+
+  /// Set eyeshadow intensity
+  Future<void> setEyeshadowIntensity(double intensity) {
+    throw UnimplementedError(
+        'setEyeshadowIntensity() has not been implemented.');
+  }
+
+  /// Remove eyeshadow effect
+  Future<void> removeEyeshadow() {
+    throw UnimplementedError('removeEyeshadow() has not been implemented.');
+  }
+
+  /// Check if eyeshadow is currently applied
+  Future<bool> hasEyeshadow() {
+    throw UnimplementedError('hasEyeshadow() has not been implemented.');
+  }
+
+  // Blusher Methods
+
+  /// Apply blusher with style
+  Future<bool> applyBlusher({
+    required NosmaiBlusherStyle style,
+    double intensity = 0.5,
+  }) {
+    throw UnimplementedError('applyBlusher() has not been implemented.');
+  }
+
+  /// Set blusher intensity
+  Future<void> setBlusherIntensity(double intensity) {
+    throw UnimplementedError('setBlusherIntensity() has not been implemented.');
+  }
+
+  /// Remove blusher effect
+  Future<void> removeBlusher() {
+    throw UnimplementedError('removeBlusher() has not been implemented.');
+  }
+
+  /// Check if blusher is currently applied
+  Future<bool> hasBlusher() {
+    throw UnimplementedError('hasBlusher() has not been implemented.');
+  }
+
+  // Eyelash Methods
+
+  /// Apply eyelash with style
+  Future<bool> applyEyelash({
+    required NosmaiEyelashStyle style,
+    double intensity = 0.5,
+  }) {
+    throw UnimplementedError('applyEyelash() has not been implemented.');
+  }
+
+  /// Set eyelash intensity
+  Future<void> setEyelashIntensity(double intensity) {
+    throw UnimplementedError('setEyelashIntensity() has not been implemented.');
+  }
+
+  /// Remove eyelash effect
+  Future<void> removeEyelash() {
+    throw UnimplementedError('removeEyelash() has not been implemented.');
+  }
+
+  /// Check if eyelash is currently applied
+  Future<bool> hasEyelash() {
+    throw UnimplementedError('hasEyelash() has not been implemented.');
+  }
+
+  // Eyebrow Methods
+
+  /// Apply eyebrow with style
+  Future<bool> applyEyebrow({
+    required NosmaiEyebrowStyle style,
+    double intensity = 0.5,
+  }) {
+    throw UnimplementedError('applyEyebrow() has not been implemented.');
+  }
+
+  /// Set eyebrow intensity
+  Future<void> setEyebrowIntensity(double intensity) {
+    throw UnimplementedError('setEyebrowIntensity() has not been implemented.');
+  }
+
+  /// Remove eyebrow effect
+  Future<void> removeEyebrow() {
+    throw UnimplementedError('removeEyebrow() has not been implemented.');
+  }
+
+  /// Check if eyebrow is currently applied
+  Future<bool> hasEyebrow() {
+    throw UnimplementedError('hasEyebrow() has not been implemented.');
+  }
+
+  // Face Morphing Methods
+
+  /// Set face slim level (0.0 - 1.0)
+  Future<void> setFaceSlimLevel(double level) {
+    throw UnimplementedError('setFaceSlimLevel() has not been implemented.');
+  }
+
+  /// Set eye size level (0.0 - 1.0)
+  Future<void> setEyeSizeLevel(double level) {
+    throw UnimplementedError('setEyeSizeLevel() has not been implemented.');
+  }
+
+  /// Set nose slim level (0.0 - 1.0)
+  Future<void> setNoseSlimLevel(double level) {
+    throw UnimplementedError('setNoseSlimLevel() has not been implemented.');
+  }
+
+  /// Remove all face morphing effects
+  Future<void> removeAllMorphing() {
+    throw UnimplementedError('removeAllMorphing() has not been implemented.');
+  }
+
+  // Eye Coloring Methods
+
+  /// Set eye color with RGB values (0.0 - 1.0)
+  Future<bool> setEyeColor({
+    required double r,
+    required double g,
+    required double b,
+    double intensity = 0.5,
+  }) {
+    throw UnimplementedError('setEyeColor() has not been implemented.');
+  }
+
+  /// Set eye color intensity (0.0 - 1.0)
+  Future<void> setEyeColorIntensity(double intensity) {
+    throw UnimplementedError(
+        'setEyeColorIntensity() has not been implemented.');
+  }
+
+  /// Remove eye coloring effect
+  Future<void> removeEyeColoring() {
+    throw UnimplementedError('removeEyeColoring() has not been implemented.');
+  }
+
+  // Utility Methods
+
+  /// Remove all makeup (lipstick, eyeshadow, blusher, eyelash, eyebrow)
+  Future<void> removeAllMakeup() {
+    throw UnimplementedError('removeAllMakeup() has not been implemented.');
+  }
+
+  /// Remove all beauty effects (makeup + morphing + eye coloring)
+  Future<void> removeAllBeautyEffects() {
+    throw UnimplementedError(
+        'removeAllBeautyEffects() has not been implemented.');
   }
 }

@@ -155,14 +155,6 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
         min: 0.0,
         max: 10.0,
       ),
-      FilterItem(
-        id: 'nose_size',
-        name: 'Nose Size',
-        type: FilterType.slider,
-        value: 50.0,
-        min: 0.0,
-        max: 100.0,
-      ),
     ];
   }
 
@@ -240,7 +232,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
 
   Future<void> _loadEffectFilters() async {
     try {
-      final filters = await _nosmai.getFilters();
+      final filters = await _nosmai.getLocalFilters();
 
       final effectFilters = <FilterItem>[];
 
@@ -375,16 +367,6 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
         case 'skin_whitening':
           await _nosmai.applySkinWhitening(filter.value);
           break;
-        case 'face_slimming':
-          await _nosmai.applyFaceSlimming(filter.value);
-          break;
-        case 'eye_enlargement':
-          await _nosmai.applyEyeEnlargement(filter.value);
-          break;
-        case 'nose_size':
-          await _nosmai.applyNoseSize(filter.value);
-          break;
-
         // Color filters
         case 'brightness':
           await _nosmai.applyBrightnessFilter(filter.value);
@@ -506,8 +488,6 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
         );
 
     try {
-      await _nosmai.resetHSBFilter();
-
       // Apply hue using standalone filter (HSB hue not implemented)
       if (hueFilter.value != 0.0) {
         double hueValue =
@@ -529,7 +509,6 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
   Future<void> _resetAllFilters() async {
     try {
       await _nosmai.removeBuiltInFilters();
-      await _nosmai.resetHSBFilter();
       await _nosmai.removeAllFilters();
 
       // Reset all filter values
@@ -1787,8 +1766,6 @@ class FilterItem {
         return 1.0;
       case 'temperature':
         return 5000.0;
-      case 'nose_size':
-        return 50.0;
       default:
         return 0.0;
     }

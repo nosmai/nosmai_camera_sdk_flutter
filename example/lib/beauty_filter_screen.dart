@@ -29,9 +29,6 @@ class _BeautyFilterScreenState extends State<BeautyFilterScreen> {
   // Beauty filter values
   double _skinSmoothing = 0.0;
   double _skinWhitening = 0.0;
-  double _faceSlimming = 0.0;
-  double _eyeEnlargement = 0.0;
-  double _noseSize = 50.0;
 
   // Color adjustment values
   double _brightness = 0.0;
@@ -110,15 +107,12 @@ class _BeautyFilterScreenState extends State<BeautyFilterScreen> {
 
   /// Apply all beauty filters with current values
   ///
-  /// This method applies all beauty enhancement filters including skin smoothing,
-  /// whitening, face slimming, eye enlargement, and nose size adjustment.
+  /// This method applies beauty enhancement filters including skin smoothing
+  /// and whitening.
   Future<void> _applyBeautyFilters() async {
     try {
       await _nosmai.applySkinSmoothing(_skinSmoothing);
       await _nosmai.applySkinWhitening(_skinWhitening);
-      await _nosmai.applyFaceSlimming(_faceSlimming);
-      await _nosmai.applyEyeEnlargement(_eyeEnlargement);
-      await _nosmai.applyNoseSize(_noseSize);
     } catch (e) {
       debugPrint('Error applying beauty filters: $e');
     }
@@ -165,9 +159,6 @@ class _BeautyFilterScreenState extends State<BeautyFilterScreen> {
   /// separately since it's not implemented in the HSB filter directly.
   Future<void> _applyHSBFilters() async {
     try {
-      // Reset HSB first since adjustments are additive
-      await _nosmai.resetHSBFilter();
-
       // Apply HSB values (Note: Hue in HSB is not implemented in SDK)
       // So we use the standalone applyHue filter for hue adjustment
       if (_hsbHue != 0.0) {
@@ -198,7 +189,6 @@ class _BeautyFilterScreenState extends State<BeautyFilterScreen> {
 
     try {
       await _nosmai.removeBuiltInFilters();
-      await _nosmai.resetHSBFilter();
     } catch (e) {
       debugPrint('Error resetting filters: $e');
     }
@@ -209,9 +199,6 @@ class _BeautyFilterScreenState extends State<BeautyFilterScreen> {
     // Beauty filters
     _skinSmoothing = 0.0;
     _skinWhitening = 0.0;
-    _faceSlimming = 0.0;
-    _eyeEnlargement = 0.0;
-    _noseSize = 50.0;
 
     // Color filters
     _brightness = 0.0;
@@ -340,30 +327,6 @@ class _BeautyFilterScreenState extends State<BeautyFilterScreen> {
           min: 0.0,
           max: 10.0,
           onChanged: (value) => setState(() => _skinWhitening = value),
-          onChangeEnd: _applyBeautyFilters,
-        ),
-        _buildSlider(
-          label: 'Face Slimming',
-          value: _faceSlimming,
-          min: 0.0,
-          max: 10.0,
-          onChanged: (value) => setState(() => _faceSlimming = value),
-          onChangeEnd: _applyBeautyFilters,
-        ),
-        _buildSlider(
-          label: 'Eye Enlargement',
-          value: _eyeEnlargement,
-          min: 0.0,
-          max: 10.0,
-          onChanged: (value) => setState(() => _eyeEnlargement = value),
-          onChangeEnd: _applyBeautyFilters,
-        ),
-        _buildSlider(
-          label: 'Nose Size',
-          value: _noseSize,
-          min: 0.0,
-          max: 100.0,
-          onChanged: (value) => setState(() => _noseSize = value),
           onChangeEnd: _applyBeautyFilters,
         ),
       ],

@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show Color;
 import 'package:flutter/services.dart';
 
 import '../types/enums.dart';
@@ -53,6 +54,9 @@ class NosmaiFlutter {
   static List<NosmaiFilter>? _cachedFilters;
   static DateTime? _lastCacheTime;
   static const Duration _defaultCacheValidityDuration = Duration(minutes: 5);
+
+  /// Last pagination info from cloud filters request
+  static NosmaiPaginationInfo? _lastPaginationInfo;
 
   /// Camera switch throttling
   static bool _isCameraSwitching = false;
@@ -117,6 +121,12 @@ class NosmaiFlutter {
 
   /// Whether recording is active
   bool get isRecording => _isRecording;
+
+  /// Get the last pagination info from cloud filters request
+  ///
+  /// Returns null if no paginated request has been made yet.
+  /// Use this after calling [getCloudFilters] with pagination parameters.
+  NosmaiPaginationInfo? get lastPaginationInfo => _lastPaginationInfo;
 
   /// Initialize the SDK
   ///
@@ -260,22 +270,127 @@ class NosmaiFlutter {
     }
   }
 
-  /// Apply a .nosmai filter file
-  Future<bool> applyFilter(String filterPath) async {
+  /// Apply a .nosmai AR effect file
+  ///
+  /// This method applies AR effects like face masks, 3D overlays, etc.
+  /// **Note:** This will clear any active beauty effects and background segmentation
+  /// (unless the effect specifically allows them).
+  ///
+  /// Use [applyFilter] instead if you want to apply color grading/LUT filters
+  /// that preserve beauty effects and background segmentation.
+  ///
+  /// [effectPath] - Path to the .nosmai AR effect file
+  ///
+  /// Returns true if successful, false otherwise.
+  Future<bool> applyEffect(String effectPath) async {
     _checkInitialized();
-    return await NosmaiFlutterPlatform.instance.applyEffect(filterPath);
+    return await NosmaiFlutterPlatform.instance.applyEffect(effectPath);
   }
 
-  /// Get list of available cloud filters
-  Future<List<NosmaiFilter>> getCloudFilters() async {
+  /// Apply a .nosmai regular filter file
+  ///
+  /// This method applies regular filters like color grading, LUTs, basic effects.
+  /// **Note:** This does NOT clear AR effects, beauty effects, or background segmentation.
+  /// Filters can be layered on top of existing effects.
+  ///
+  /// Use [applyEffect] instead if you want to apply AR effects that may need
+  /// exclusive control of the rendering pipeline.
+  ///
+  /// [filterPath] - Path to the .nosmai filter file
+  ///
+  /// Returns true if successful, false otherwise.
+  Future<bool> applyFilter(String filterPath) async {
+    _checkInitialized();
+    return await NosmaiFlutterPlatform.instance.applyFilter(filterPath);
+  }
+
+  /// Get list of available cloud filters with optional pagination support
+  ///
+  /// **Pagination Parameters (all optional - backward compatible):**
+  /// - [filterType]: Filter by type using [NosmaiCloudFilterType] enum (null = all types)
+  /// - [page]: Page number to fetch (null = fetch all pages, legacy behavior)
+  /// - [limit]: Number of items per page (default: 20)
+  /// - [fetchAllPages]: If true, fetches all pages at once (default: true for backward compatibility)
+  ///
+  /// **Backward Compatibility:**
+  /// When called without any parameters, behaves exactly like before - fetches all filters.
+  ///
+  /// **Pagination Info:**
+  /// After calling with pagination params, access [lastPaginationInfo] to get
+  /// pagination metadata (currentPage, totalPages, hasNextPage, etc.)
+  ///
+  /// **Example Usage:**
+  /// ```dart
+  /// // Legacy usage (unchanged) - fetches all filters
+  /// final allFilters = await nosmai.getCloudFilters();
+  ///
+  /// // New paginated usage - fetch page 1 with 20 items
+  /// final page1 = await nosmai.getCloudFilters(
+  ///   filterType: NosmaiCloudFilterType.effects,
+  ///   page: 1,
+  ///   limit: 20,
+  /// );
+  /// final pagination = nosmai.lastPaginationInfo;
+  /// if (pagination?.hasNextPage == true) {
+  ///   final page2 = await nosmai.getCloudFilters(
+  ///     filterType: NosmaiCloudFilterType.effects,
+  ///     page: 2,
+  ///     limit: 20,
+  ///   );
+  /// }
+  ///
+  /// // Filter by type
+  /// final effects = await nosmai.getCloudFilters(
+  ///   filterType: NosmaiCloudFilterType.effects,
+  ///   page: 1,
+  /// );
+  /// final filters = await nosmai.getCloudFilters(
+  ///   filterType: NosmaiCloudFilterType.filter,
+  ///   page: 1,
+  /// );
+  /// final backgrounds = await nosmai.getCloudFilters(
+  ///   filterType: NosmaiCloudFilterType.background,
+  ///   page: 1,
+  /// );
+  /// ```
+  Future<List<NosmaiFilter>> getCloudFilters({
+    NosmaiCloudFilterType? filterType,
+    int? page,
+    int? limit,
+    bool? fetchAllPages,
+  }) async {
     _checkInitialized();
     try {
-      final List<dynamic> filters =
-          await NosmaiFlutterPlatform.instance.getCloudFilters();
-      return filters
-          .map((filter) =>
-              NosmaiFilter.fromMap(Map<String, dynamic>.from(filter)))
-          .toList();
+      // Determine fetchAllPages: default to true only when no pagination params provided
+      final bool shouldFetchAll = fetchAllPages ?? (page == null);
+
+      final Map<String, dynamic> result =
+          await NosmaiFlutterPlatform.instance.getCloudFiltersWithOptions(
+        filterType: filterType,
+        page: page,
+        limit: limit,
+        fetchAllPages: shouldFetchAll,
+      );
+
+      // Parse pagination info if present
+      if (result['pagination'] != null) {
+        _lastPaginationInfo = NosmaiPaginationInfo.fromMap(
+            Map<String, dynamic>.from(result['pagination']));
+      } else if (page != null) {
+        // Clear pagination info if paginated request but no info returned
+        _lastPaginationInfo = null;
+      }
+
+      // Parse filters
+      final filtersData = result['filters'];
+      if (filtersData is List) {
+        return filtersData
+            .map((filter) =>
+                NosmaiFilter.fromMap(Map<String, dynamic>.from(filter)))
+            .toList();
+      }
+
+      return [];
     } on PlatformException catch (e) {
       throw NosmaiError.filter(
         type: _parseErrorType(e.code),
@@ -316,12 +431,42 @@ class NosmaiFlutter {
     }
   }
 
+  /// Remove a downloaded cloud filter from local storage
+  ///
+  /// [filterId] - The filter ID to remove
+  ///
+  /// Returns true if successful, false otherwise.
+  ///
+  /// Example:
+  /// ```dart
+  /// final success = await nosmai.removeCloudFilter('filter_123');
+  /// if (success) {
+  ///   print('Filter removed');
+  /// }
+  /// ```
+  Future<bool> removeCloudFilter(String filterId) async {
+    _checkInitialized();
+    try {
+      return await NosmaiFlutterPlatform.instance.removeCloudFilter(filterId);
+    } on PlatformException catch (e) {
+      throw NosmaiError.filter(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to remove cloud filter',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
   /// Get list of local .nosmai filters
-  Future<List<NosmaiFilter>> getLocalFilters() async {
+  ///
+  /// [forceRefresh] - If true, clears the cache and reloads filters from disk
+  Future<List<NosmaiFilter>> getLocalFilters({bool forceRefresh = false}) async {
     _checkInitialized();
     try {
       final List<dynamic> filters =
-          await NosmaiFlutterPlatform.instance.getLocalFilters();
+          await NosmaiFlutterPlatform.instance.getLocalFilters(
+        forceRefresh: forceRefresh,
+      );
 
       final filterList = filters
           .map((filter) =>
@@ -346,34 +491,146 @@ class NosmaiFlutter {
     }
   }
 
-  /// Get filters
+  /// Get list of local AR effects (masks, 3D overlays, etc.)
   ///
-  /// Returns cached filters when available, otherwise fetches fresh data.
+  /// Returns only filters with filterType "effect".
+  /// These are typically interactive AR effects that respond to face tracking.
   ///
-  /// [forceRefresh] - Whether to force refresh the cache
-  Future<List<NosmaiFilter>> getFilters({
-    bool forceRefresh = false,
-  }) async {
-    const cacheValidityDuration = _defaultCacheValidityDuration;
+  /// Example:
+  /// ```dart
+  /// final effects = await NosmaiFlutter.instance.getLocalEffects();
+  /// for (final effect in effects) {
+  ///   print('Effect: ${effect.displayName}');
+  /// }
+  /// ```
+  Future<List<NosmaiFilter>> getLocalEffects() async {
     _checkInitialized();
+    try {
+      final List<dynamic> effects =
+          await NosmaiFlutterPlatform.instance.getLocalEffects();
 
-    // Check if cache is valid and not forcing refresh
-    if (!forceRefresh && _isCacheValid(cacheValidityDuration)) {
-      return _cachedFilters!;
+      return effects
+          .map((effect) =>
+              NosmaiFilter.fromMap(Map<String, dynamic>.from(effect)))
+          .toList();
+    } on PlatformException catch (e) {
+      throw NosmaiError.filter(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to get local effects',
+        details: e.details?.toString(),
+      );
     }
+  }
 
-    // Fetch fresh filters
-    final List<dynamic> filtersData =
-        await NosmaiFlutterPlatform.instance.getFilters();
-    final filters = filtersData.map((filter) {
-      final filterMap = Map<String, dynamic>.from(filter);
-      return NosmaiFilter.fromMap(filterMap);
-    }).toList();
+  /// Get list of local background filters
+  ///
+  /// Returns only filters with filterType "background".
+  /// These are background replacement/blur effects.
+  ///
+  /// Example:
+  /// ```dart
+  /// final backgrounds = await NosmaiFlutter.instance.getLocalBackgrounds();
+  /// for (final bg in backgrounds) {
+  ///   print('Background: ${bg.displayName}');
+  /// }
+  /// ```
+  Future<List<NosmaiFilter>> getLocalBackgrounds() async {
+    _checkInitialized();
+    try {
+      final List<dynamic> backgrounds =
+          await NosmaiFlutterPlatform.instance.getLocalBackgrounds();
 
-    // Update cache
-    _updateFilterCache(filters);
+      return backgrounds
+          .map((bg) => NosmaiFilter.fromMap(Map<String, dynamic>.from(bg)))
+          .toList();
+    } on PlatformException catch (e) {
+      throw NosmaiError.filter(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to get local backgrounds',
+        details: e.details?.toString(),
+      );
+    }
+  }
 
-    return filters;
+  /// Get list of local beauty effects
+  ///
+  /// Returns only filters with filterType "beautyEffect".
+  /// These are preset beauty filter combinations.
+  ///
+  /// Example:
+  /// ```dart
+  /// final beautyEffects = await NosmaiFlutter.instance.getLocalBeautyEffects();
+  /// for (final beauty in beautyEffects) {
+  ///   print('Beauty Effect: ${beauty.displayName}');
+  /// }
+  /// ```
+  Future<List<NosmaiFilter>> getLocalBeautyEffects() async {
+    _checkInitialized();
+    try {
+      final List<dynamic> beautyEffects =
+          await NosmaiFlutterPlatform.instance.getLocalBeautyEffects();
+
+      return beautyEffects
+          .map((beauty) =>
+              NosmaiFilter.fromMap(Map<String, dynamic>.from(beauty)))
+          .toList();
+    } on PlatformException catch (e) {
+      throw NosmaiError.filter(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to get local beauty effects',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Clear the local filters cache
+  ///
+  /// Call this method to force reload filters on the next [getLocalFilters] call.
+  /// Useful during development or when filter assets have been updated.
+  Future<bool> clearLocalFiltersCache() async {
+    _checkInitialized();
+    try {
+      return await NosmaiFlutterPlatform.instance.clearLocalFiltersCache();
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /// Validate local filters and return detailed error/warning information
+  ///
+  /// Use this method to debug why filters may not be loading correctly.
+  /// Returns a list of validation results for each filter folder found.
+  ///
+  /// Example:
+  /// ```dart
+  /// final results = await nosmaiFlutter.validateLocalFilters();
+  /// for (final result in results) {
+  ///   if (!result.isValid) {
+  ///     print('❌ ${result.folderName}: ${result.errors}');
+  ///   } else if (result.warnings.isNotEmpty) {
+  ///     print('⚠️ ${result.folderName}: ${result.warnings}');
+  ///   } else {
+  ///     print('✅ ${result.folderName}: OK');
+  ///   }
+  /// }
+  /// ```
+  Future<List<FilterValidationResult>> validateLocalFilters() async {
+    _checkInitialized();
+    try {
+      final List<dynamic> results =
+          await NosmaiFlutterPlatform.instance.validateLocalFilters();
+
+      return results
+          .map((result) =>
+              FilterValidationResult.fromMap(Map<String, dynamic>.from(result)))
+          .toList();
+    } on PlatformException catch (e) {
+      throw NosmaiError.filter(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to validate local filters',
+        details: e.details?.toString(),
+      );
+    }
   }
 
   /// Clear filter cache (both Flutter memory and native cache)
@@ -463,10 +720,75 @@ class NosmaiFlutter {
   /// Whether a camera switch operation is currently in progress
   static bool get isCameraSwitching => _isCameraSwitching;
 
-  /// Remove all applied filters
+  /// Remove all applied filters (AR effects + regular filters)
+  /// Does NOT clear beauty effects or background segmentation
   Future<void> removeAllFilters() async {
     _checkInitialized();
     await NosmaiFlutterPlatform.instance.removeAllFilters();
+  }
+
+  /// Clear only the AR effect
+  ///
+  /// Keeps regular filter, beauty effects, and background segmentation intact.
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.clearAREffect();
+  /// ```
+  Future<void> clearAREffect() async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance.clearAREffect();
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to clear AR effect',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Clear only the regular filter
+  ///
+  /// Keeps AR effect, beauty effects, and background segmentation intact.
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.clearFilter();
+  /// ```
+  Future<void> clearFilter() async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance.clearFilter();
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to clear filter',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Clear everything - Nuclear option
+  ///
+  /// Clears ALL: AR effects, regular filters, beauty effects, and background segmentation.
+  /// Use this when you want to completely reset the visual pipeline.
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.clearAll();
+  /// ```
+  Future<void> clearAll() async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance.clearAll();
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to clear all effects',
+        details: e.details?.toString(),
+      );
+    }
   }
 
   /// Clean up and release all resources
@@ -656,24 +978,6 @@ class NosmaiFlutter {
     await NosmaiFlutterPlatform.instance.applySkinWhitening(level);
   }
 
-  /// Apply face slimming filter
-  Future<void> applyFaceSlimming(double level) async {
-    _checkInitialized();
-    await NosmaiFlutterPlatform.instance.applyFaceSlimming(level);
-  }
-
-  /// Apply eye enlargement filter
-  Future<void> applyEyeEnlargement(double level) async {
-    _checkInitialized();
-    await NosmaiFlutterPlatform.instance.applyEyeEnlargement(level);
-  }
-
-  /// Apply nose size filter
-  Future<void> applyNoseSize(double level) async {
-    _checkInitialized();
-    await NosmaiFlutterPlatform.instance.applyNoseSize(level);
-  }
-
   /// Apply brightness filter
   Future<void> applyBrightnessFilter(double brightness) async {
     _checkInitialized();
@@ -696,29 +1000,10 @@ class NosmaiFlutter {
         .applyRGBFilter(red: red, green: green, blue: blue);
   }
 
-  /// Apply lipstick makeup
-  Future<void> applyLipstick(double intensity) async {
-    _checkInitialized();
-    await NosmaiFlutterPlatform.instance.applyLipstick(intensity);
-  }
-
-  /// Apply blusher makeup
-  Future<void> applyBlusher(double intensity) async {
-    _checkInitialized();
-    await NosmaiFlutterPlatform.instance.applyBlusher(intensity);
-  }
-
   /// Apply sharpening filter
   Future<void> applySharpening(double level) async {
     _checkInitialized();
     await NosmaiFlutterPlatform.instance.applySharpening(level);
-  }
-
-  /// Apply makeup blend level filter
-  Future<void> applyMakeupBlendLevel(String filterName, double level) async {
-    _checkInitialized();
-    await NosmaiFlutterPlatform.instance
-        .applyMakeupBlendLevel(filterName, level);
   }
 
   /// Apply grayscale filter
@@ -749,12 +1034,6 @@ class NosmaiFlutter {
     _checkInitialized();
     await NosmaiFlutterPlatform.instance
         .adjustHSB(hue: hue, saturation: saturation, brightness: brightness);
-  }
-
-  /// Reset HSB filter
-  Future<void> resetHSBFilter() async {
-    _checkInitialized();
-    await NosmaiFlutterPlatform.instance.resetHSBFilter();
   }
 
   /// Remove all built-in filters
@@ -804,6 +1083,770 @@ class NosmaiFlutter {
   Future<NosmaiTorchMode> getTorchMode() async {
     _checkInitialized();
     return await NosmaiFlutterPlatform.instance.getTorchMode();
+  }
+
+  // Background Segmentation Methods
+
+  /// Check if advanced filters (background segmentation) are enabled in the license
+  ///
+  /// Returns true if background segmentation features are available with the current license.
+  /// Use this to check before calling any background segmentation methods.
+  ///
+  /// Example:
+  /// ```dart
+  /// if (await nosmai.isAdvancedFiltersEnabled()) {
+  ///   await nosmai.setBackgroundSegmentation(
+  ///     NosmaiBackgroundSegmentationConfig.color(Colors.green),
+  ///   );
+  /// }
+  /// ```
+  Future<bool> isAdvancedFiltersEnabled() async {
+    _checkInitialized();
+    return await NosmaiFlutterPlatform.instance.isAdvancedFiltersEnabled();
+  }
+
+  /// Apply background segmentation with the given configuration
+  ///
+  /// Replaces the background with a solid color, image, or video.
+  /// Use [NosmaiBackgroundSegmentationConfig] factory constructors for easy setup.
+  ///
+  /// Returns true if successful, false otherwise.
+  ///
+  /// **Available modes:**
+  /// - `NosmaiBackgroundSegmentationConfig.color(Color)` - Solid color background
+  /// - `NosmaiBackgroundSegmentationConfig.image(Uint8List)` - Image background
+  /// - `NosmaiBackgroundSegmentationConfig.video(String)` - Video background
+  ///
+  /// Example:
+  /// ```dart
+  /// // Color background
+  /// await nosmai.setBackgroundSegmentation(
+  ///   NosmaiBackgroundSegmentationConfig.color(Colors.green),
+  /// );
+  ///
+  /// // Image background
+  /// final imageBytes = await loadImageBytes();
+  /// await nosmai.setBackgroundSegmentation(
+  ///   NosmaiBackgroundSegmentationConfig.image(imageBytes),
+  /// );
+  ///
+  /// // Video background
+  /// await nosmai.setBackgroundSegmentation(
+  ///   NosmaiBackgroundSegmentationConfig.video('/path/to/video.mp4'),
+  /// );
+  /// ```
+  Future<bool> setBackgroundSegmentation(
+      NosmaiBackgroundSegmentationConfig config) async {
+    _checkInitialized();
+    try {
+      return await NosmaiFlutterPlatform.instance
+          .setBackgroundSegmentation(config);
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to set background segmentation',
+        details: e.details?.toString(),
+      );
+    } catch (e) {
+      _errorController?.add(NosmaiError.general(
+        type: NosmaiErrorType.platformError,
+        message: 'Failed to set background segmentation',
+        details: e.toString(),
+        originalError: e,
+      ));
+      return false;
+    }
+  }
+
+  /// Clear/disable background segmentation
+
+  // Lipstick Methods
+
+  /// Apply lipstick with style and color index
+  ///
+  /// Applies lipstick effect with the specified style and color from
+  /// Apply lipstick with specified style
+  ///
+  /// [style] - Lipstick texture style (classic, matte, natural)
+  /// [intensity] - Opacity/intensity from 0.0 to 1.0 (default: 0.5)
+  ///
+  /// Returns true if successful, false otherwise.
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.applyLipstick(
+  ///   style: NosmaiLipstickStyle.matte,
+  ///   intensity: 0.8,
+  /// );
+  /// ```
+  Future<bool> applyLipstick({
+    required NosmaiLipstickStyle style,
+    double intensity = 0.5,
+  }) async {
+    _checkInitialized();
+    try {
+      return await NosmaiFlutterPlatform.instance.applyLipstick(
+        style: style,
+        intensity: intensity.clamp(0.0, 1.0),
+      );
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to apply lipstick',
+        details: e.details?.toString(),
+      );
+    } catch (e) {
+      _errorController?.add(NosmaiError.general(
+        type: NosmaiErrorType.platformError,
+        message: 'Failed to apply lipstick',
+        details: e.toString(),
+        originalError: e,
+      ));
+      return false;
+    }
+  }
+
+  /// Set lipstick intensity/opacity
+  ///
+  /// Adjusts the intensity of currently applied lipstick.
+  ///
+  /// [intensity] - Value from 0.0 (invisible) to 1.0 (full)
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.setLipstickIntensity(0.5);
+  /// ```
+  Future<void> setLipstickIntensity(double intensity) async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance
+          .setLipstickIntensity(intensity.clamp(0.0, 1.0));
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to set lipstick intensity',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Remove lipstick effect
+  ///
+  /// Removes the currently applied lipstick effect.
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.removeLipstick();
+  /// ```
+  Future<void> removeLipstick() async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance.removeLipstick();
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to remove lipstick',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Check if lipstick is currently applied
+  ///
+  /// Returns true if lipstick effect is active.
+  ///
+  /// Example:
+  /// ```dart
+  /// if (await nosmai.hasLipstick()) {
+  ///   print('Lipstick is applied');
+  /// }
+  /// ```
+  Future<bool> hasLipstick() async {
+    _checkInitialized();
+    try {
+      return await NosmaiFlutterPlatform.instance.hasLipstick();
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /// Get available predefined lipstick colors (for reference only)
+  ///
+  /// Returns a list of available lipstick colors in the SDK.
+  /// Note: The default color is automatically applied with [applyLipstick].
+  ///
+  /// Each color contains:
+  /// - 'name': Color name (String)
+  /// - 'r', 'g', 'b': RGB values (0.0 - 1.0)
+  ///
+  /// Example:
+  /// ```dart
+  /// final colors = await nosmai.getLipstickColors();
+  /// for (var i = 0; i < colors.length; i++) {
+  ///   print('Color $i: ${colors[i]['name']}');
+  /// }
+  /// ```
+  Future<List<Map<String, dynamic>>> getLipstickColors() async {
+    _checkInitialized();
+    try {
+      return await NosmaiFlutterPlatform.instance.getLipstickColors();
+    } catch (e) {
+      return [];
+    }
+  }
+
+  // Eyeshadow Methods
+
+  /// Apply eyeshadow with specified style
+  ///
+  /// [style] - Eyeshadow style (smokey, shimmer, natural)
+  /// [intensity] - Opacity/intensity from 0.0 to 1.0 (default: 0.5)
+  ///
+  /// Returns true if successful, false otherwise.
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.applyEyeshadow(
+  ///   style: NosmaiEyeshadowStyle.smokey,
+  ///   intensity: 0.6,
+  /// );
+  /// ```
+  Future<bool> applyEyeshadow({
+    required NosmaiEyeshadowStyle style,
+    double intensity = 0.5,
+  }) async {
+    _checkInitialized();
+    try {
+      return await NosmaiFlutterPlatform.instance.applyEyeshadow(
+        style: style,
+        intensity: intensity.clamp(0.0, 1.0),
+      );
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to apply eyeshadow',
+        details: e.details?.toString(),
+      );
+    } catch (e) {
+      _errorController?.add(NosmaiError.general(
+        type: NosmaiErrorType.platformError,
+        message: 'Failed to apply eyeshadow',
+        details: e.toString(),
+        originalError: e,
+      ));
+      return false;
+    }
+  }
+
+  /// Set eyeshadow intensity
+  ///
+  /// [intensity] - Value from 0.0 (invisible) to 1.0 (full)
+  Future<void> setEyeshadowIntensity(double intensity) async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance
+          .setEyeshadowIntensity(intensity.clamp(0.0, 1.0));
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to set eyeshadow intensity',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Remove eyeshadow effect
+  Future<void> removeEyeshadow() async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance.removeEyeshadow();
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to remove eyeshadow',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Check if eyeshadow is currently applied
+  Future<bool> hasEyeshadow() async {
+    _checkInitialized();
+    try {
+      return await NosmaiFlutterPlatform.instance.hasEyeshadow();
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // Blusher Methods
+
+  /// Apply blusher with specified style
+  ///
+  /// [style] - Blusher style (round, contour, natural)
+  /// [intensity] - Opacity/intensity from 0.0 to 1.0 (default: 0.5)
+  ///
+  /// Returns true if successful, false otherwise.
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.applyBlusher(
+  ///   style: NosmaiBlusherStyle.natural,
+  ///   intensity: 0.5,
+  /// );
+  /// ```
+  Future<bool> applyBlusher({
+    required NosmaiBlusherStyle style,
+    double intensity = 0.5,
+  }) async {
+    _checkInitialized();
+    try {
+      return await NosmaiFlutterPlatform.instance.applyBlusher(
+        style: style,
+        intensity: intensity.clamp(0.0, 1.0),
+      );
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to apply blusher',
+        details: e.details?.toString(),
+      );
+    } catch (e) {
+      _errorController?.add(NosmaiError.general(
+        type: NosmaiErrorType.platformError,
+        message: 'Failed to apply blusher',
+        details: e.toString(),
+        originalError: e,
+      ));
+      return false;
+    }
+  }
+
+  /// Set blusher intensity
+  ///
+  /// [intensity] - Value from 0.0 (invisible) to 1.0 (full)
+  Future<void> setBlusherIntensity(double intensity) async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance
+          .setBlusherIntensity(intensity.clamp(0.0, 1.0));
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to set blusher intensity',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Remove blusher effect
+  Future<void> removeBlusher() async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance.removeBlusher();
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to remove blusher',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Check if blusher is currently applied
+  Future<bool> hasBlusher() async {
+    _checkInitialized();
+    try {
+      return await NosmaiFlutterPlatform.instance.hasBlusher();
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // Eyelash Methods
+
+  /// Apply eyelash with specified style
+  ///
+  /// [style] - Eyelash style (natural, dramatic, wispy)
+  /// [intensity] - Opacity/intensity from 0.0 to 1.0 (default: 0.5)
+  ///
+  /// Returns true if successful, false otherwise.
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.applyEyelash(
+  ///   style: NosmaiEyelashStyle.dramatic,
+  ///   intensity: 0.8,
+  /// );
+  /// ```
+  Future<bool> applyEyelash({
+    required NosmaiEyelashStyle style,
+    double intensity = 0.5,
+  }) async {
+    _checkInitialized();
+    try {
+      return await NosmaiFlutterPlatform.instance.applyEyelash(
+        style: style,
+        intensity: intensity.clamp(0.0, 1.0),
+      );
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to apply eyelash',
+        details: e.details?.toString(),
+      );
+    } catch (e) {
+      _errorController?.add(NosmaiError.general(
+        type: NosmaiErrorType.platformError,
+        message: 'Failed to apply eyelash',
+        details: e.toString(),
+        originalError: e,
+      ));
+      return false;
+    }
+  }
+
+  /// Set eyelash intensity
+  ///
+  /// [intensity] - Value from 0.0 (invisible) to 1.0 (full)
+  Future<void> setEyelashIntensity(double intensity) async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance
+          .setEyelashIntensity(intensity.clamp(0.0, 1.0));
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to set eyelash intensity',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Remove eyelash effect
+  Future<void> removeEyelash() async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance.removeEyelash();
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to remove eyelash',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Check if eyelash is currently applied
+  Future<bool> hasEyelash() async {
+    _checkInitialized();
+    try {
+      return await NosmaiFlutterPlatform.instance.hasEyelash();
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // Eyebrow Methods
+
+  /// Apply eyebrow with specified style
+  ///
+  /// [style] - Eyebrow style (natural, bold, arched)
+  /// [intensity] - Opacity/intensity from 0.0 to 1.0 (default: 0.5)
+  ///
+  /// Returns true if successful, false otherwise.
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.applyEyebrow(
+  ///   style: NosmaiEyebrowStyle.bold,
+  ///   intensity: 0.7,
+  /// );
+  /// ```
+  Future<bool> applyEyebrow({
+    required NosmaiEyebrowStyle style,
+    double intensity = 0.5,
+  }) async {
+    _checkInitialized();
+    try {
+      return await NosmaiFlutterPlatform.instance.applyEyebrow(
+        style: style,
+        intensity: intensity.clamp(0.0, 1.0),
+      );
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to apply eyebrow',
+        details: e.details?.toString(),
+      );
+    } catch (e) {
+      _errorController?.add(NosmaiError.general(
+        type: NosmaiErrorType.platformError,
+        message: 'Failed to apply eyebrow',
+        details: e.toString(),
+        originalError: e,
+      ));
+      return false;
+    }
+  }
+
+  /// Set eyebrow intensity
+  ///
+  /// [intensity] - Value from 0.0 (invisible) to 1.0 (full)
+  Future<void> setEyebrowIntensity(double intensity) async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance
+          .setEyebrowIntensity(intensity.clamp(0.0, 1.0));
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to set eyebrow intensity',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Remove eyebrow effect
+  Future<void> removeEyebrow() async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance.removeEyebrow();
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to remove eyebrow',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Check if eyebrow is currently applied
+  Future<bool> hasEyebrow() async {
+    _checkInitialized();
+    try {
+      return await NosmaiFlutterPlatform.instance.hasEyebrow();
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // Face Morphing Methods
+
+  /// Set face slim level
+  ///
+  /// [level] - 0.0 (none) to 1.0 (maximum slimming)
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.setFaceSlimLevel(0.3);
+  /// ```
+  Future<void> setFaceSlimLevel(double level) async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance
+          .setFaceSlimLevel(level.clamp(0.0, 1.0));
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to set face slim level',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Set eye size level
+  ///
+  /// [level] - 0.0 (normal) to 1.0 (maximum enlargement)
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.setEyeSizeLevel(0.4);
+  /// ```
+  Future<void> setEyeSizeLevel(double level) async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance
+          .setEyeSizeLevel(level.clamp(0.0, 1.0));
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to set eye size level',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Set nose slim level
+  ///
+  /// [level] - 0.0 (none) to 1.0 (maximum slimming)
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.setNoseSlimLevel(0.2);
+  /// ```
+  Future<void> setNoseSlimLevel(double level) async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance
+          .setNoseSlimLevel(level.clamp(0.0, 1.0));
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to set nose slim level',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Remove all face morphing effects
+  ///
+  /// Resets face slim, eye size, nose slim, and all morphing to default.
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.removeAllMorphing();
+  /// ```
+  Future<void> removeAllMorphing() async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance.removeAllMorphing();
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to remove morphing',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  // Eye Coloring Methods
+
+  /// Set eye color using Flutter Color
+  ///
+  /// [color] - Flutter Color (e.g., Colors.blue, Color(0xFF2196F3))
+  /// [intensity] - 0.0 (none) to 1.0 (full), default 0.5
+  ///
+  /// Example:
+  /// ```dart
+  /// // Blue eyes
+  /// await nosmai.setEyeColor(Colors.blue);
+  ///
+  /// // Green eyes with custom intensity
+  /// await nosmai.setEyeColor(Colors.green, intensity: 0.7);
+  ///
+  /// // Custom color
+  /// await nosmai.setEyeColor(Color(0xFF8B4513)); // Hazel
+  /// ```
+  Future<bool> setEyeColor(Color color, {double intensity = 0.5}) async {
+    _checkInitialized();
+    try {
+      return await NosmaiFlutterPlatform.instance.setEyeColor(
+        r: color.red / 255.0,
+        g: color.green / 255.0,
+        b: color.blue / 255.0,
+        intensity: intensity.clamp(0.0, 1.0),
+      );
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to set eye color',
+        details: e.details?.toString(),
+      );
+    } catch (e) {
+      _errorController?.add(NosmaiError.general(
+        type: NosmaiErrorType.platformError,
+        message: 'Failed to set eye color',
+        details: e.toString(),
+        originalError: e,
+      ));
+      return false;
+    }
+  }
+
+  /// Set eye color intensity
+  ///
+  /// [intensity] - 0.0 (none) to 1.0 (full)
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.setEyeColorIntensity(0.6);
+  /// ```
+  Future<void> setEyeColorIntensity(double intensity) async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance
+          .setEyeColorIntensity(intensity.clamp(0.0, 1.0));
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to set eye color intensity',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Remove eye coloring effect
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.removeEyeColoring();
+  /// ```
+  Future<void> removeEyeColoring() async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance.removeEyeColoring();
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to remove eye coloring',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  // Utility Methods
+
+  /// Remove all makeup effects
+  ///
+  /// Removes lipstick, eyeshadow, blusher, eyelash, and eyebrow.
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.removeAllMakeup();
+  /// ```
+  Future<void> removeAllMakeup() async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance.removeAllMakeup();
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to remove all makeup',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Remove all beauty effects
+  ///
+  /// Removes all makeup + face morphing + eye coloring.
+  ///
+  /// Example:
+  /// ```dart
+  /// await nosmai.removeAllBeautyEffects();
+  /// ```
+  Future<void> removeAllBeautyEffects() async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance.removeAllBeautyEffects();
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to remove all beauty effects',
+        details: e.details?.toString(),
+      );
+    }
   }
 
   // Effect Parameter Control Methods

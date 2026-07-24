@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'nosmai_camera_sdk'
-  s.version          = '2.0.4'
+  s.version          = '2.0.7'
   s.summary          = 'A Flutter plugin for applying real-time camera filters with live preview.'
   s.description      = <<-DESC
     Nosmai is a closed-source iOS SDK that allows developers to apply real-time visual filters on a live camera feed.
@@ -14,10 +14,12 @@ Pod::Spec.new do |s|
   s.author           = { 'Nosmai' => 'admin@nosmai.com' }
   s.source           = { :git => 'https://github.com/nosmai/nosmai_camera_sdk_flutter.git', :tag => s.version.to_s }
   s.dependency 'Flutter'
-  s.dependency 'NosmaiCameraSDK', '~> 2.0.4'
   s.source_files = 'Classes/**/*'
   s.public_header_files = 'Classes/**/*.h'
-  
+
+  # Local framework
+  s.vendored_frameworks = 'Framework/nosmai.framework'
+
   s.platform = :ios, '14.0'
 
   # Required frameworks
@@ -27,8 +29,8 @@ Pod::Spec.new do |s|
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
     'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386',
-    'FRAMEWORK_SEARCH_PATHS' => '$(inherited) $(PODS_TARGET_SRCROOT)',
-    'HEADER_SEARCH_PATHS' => '$(inherited) $(PODS_TARGET_SRCROOT)/nosmai.framework/Headers',
+    'FRAMEWORK_SEARCH_PATHS' => '$(inherited) $(PODS_TARGET_SRCROOT)/Framework',
+    'HEADER_SEARCH_PATHS' => '$(inherited) $(PODS_TARGET_SRCROOT)/Framework/nosmai.framework/Headers',
     'OTHER_LDFLAGS' => '$(inherited) -framework nosmai'
   }
 

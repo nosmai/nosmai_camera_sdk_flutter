@@ -3,6 +3,7 @@
 /// This file contains all the data model classes used by the Nosmai Flutter plugin.
 
 import 'dart:typed_data';
+import 'dart:ui';
 import 'enums.dart';
 
 /// Helper function to safely parse integers from various types
@@ -81,6 +82,31 @@ class NosmaiFilter {
   /// Check if this is an effect (vs filter)
   bool get isEffect => sourceType == NosmaiFilterSourceType.effect;
 
+  /// Check if this is a background filter
+  bool get isBackground => filterCategory == NosmaiFilterCategory.background;
+
+  /// Check if this is a beauty effect
+  bool get isBeautyEffect => filterCategory == NosmaiFilterCategory.beautyEffect;
+
+  /// Get the local filter type based on filterCategory
+  NosmaiLocalFilterType get localFilterType {
+    switch (filterCategory) {
+      case NosmaiFilterCategory.filter:
+        return NosmaiLocalFilterType.filter;
+      case NosmaiFilterCategory.effect:
+        return NosmaiLocalFilterType.effect;
+      case NosmaiFilterCategory.background:
+        return NosmaiLocalFilterType.background;
+      case NosmaiFilterCategory.beautyEffect:
+        return NosmaiLocalFilterType.beautyEffect;
+      // ignore: deprecated_member_use_from_same_package
+      case NosmaiFilterCategory.beauty:
+        return NosmaiLocalFilterType.beautyEffect;
+      case NosmaiFilterCategory.unknown:
+        return NosmaiLocalFilterType.effect;
+    }
+  }
+
   factory NosmaiFilter.fromMap(Map<String, dynamic> map) {
     final String typeString = map['type']?.toString() ?? 'local';
     NosmaiFilterSourceType parsedSourceType;
@@ -98,19 +124,32 @@ class NosmaiFilter {
         break;
     }
 
+    // Parse filter category from filterType or category field
     NosmaiFilterCategory parsedFilterCategory = NosmaiFilterCategory.unknown;
     final categoryString =
-        (map['category'] ?? map['filterCategory'])?.toString().toLowerCase();
+        (map['filterType'] ?? map['category'] ?? map['filterCategory'])
+            ?.toString()
+            .toLowerCase();
     if (categoryString != null) {
       switch (categoryString) {
-        case 'beauty':
-          parsedFilterCategory = NosmaiFilterCategory.beauty;
+        case 'filter':
+          parsedFilterCategory = NosmaiFilterCategory.filter;
           break;
         case 'effect':
           parsedFilterCategory = NosmaiFilterCategory.effect;
           break;
-        case 'filter':
-          parsedFilterCategory = NosmaiFilterCategory.filter;
+        case 'background':
+          parsedFilterCategory = NosmaiFilterCategory.background;
+          break;
+        case 'beautyeffect':
+          parsedFilterCategory = NosmaiFilterCategory.beautyEffect;
+          break;
+        case 'beauty':
+          // ignore: deprecated_member_use_from_same_package
+          parsedFilterCategory = NosmaiFilterCategory.beauty;
+          break;
+        default:
+          parsedFilterCategory = NosmaiFilterCategory.unknown;
           break;
       }
     }
@@ -362,6 +401,59 @@ class NosmaiPhotoResult {
   }
 }
 
+/// Pagination information for cloud filters
+///
+/// Contains metadata about the current page and total available pages
+/// when fetching cloud filters with pagination support.
+class NosmaiPaginationInfo {
+  final int currentPage;
+  final int totalPages;
+  final int totalItems;
+  final int itemsPerPage;
+  final bool hasNextPage;
+  final bool hasPreviousPage;
+
+  const NosmaiPaginationInfo({
+    required this.currentPage,
+    required this.totalPages,
+    required this.totalItems,
+    required this.itemsPerPage,
+    required this.hasNextPage,
+    required this.hasPreviousPage,
+  });
+
+  factory NosmaiPaginationInfo.fromMap(Map<String, dynamic> map) {
+    final currentPage = _parseIntSafely(map['currentPage']) ?? 1;
+    final totalPages = _parseIntSafely(map['totalPages']) ?? 1;
+
+    return NosmaiPaginationInfo(
+      currentPage: currentPage,
+      totalPages: totalPages,
+      totalItems: _parseIntSafely(map['totalItems']) ?? 0,
+      itemsPerPage: _parseIntSafely(map['itemsPerPage']) ??
+                   _parseIntSafely(map['limit']) ?? 20,
+      hasNextPage: map['hasNextPage'] as bool? ?? (currentPage < totalPages),
+      hasPreviousPage: map['hasPreviousPage'] as bool? ?? (currentPage > 1),
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'currentPage': currentPage,
+      'totalPages': totalPages,
+      'totalItems': totalItems,
+      'itemsPerPage': itemsPerPage,
+      'hasNextPage': hasNextPage,
+      'hasPreviousPage': hasPreviousPage,
+    };
+  }
+
+  @override
+  String toString() {
+    return 'NosmaiPaginationInfo(page: $currentPage/$totalPages, hasNext: $hasNextPage)';
+  }
+}
+
 /// Effect parameter information from active .nosmai filter
 ///
 /// Represents a single adjustable parameter in the currently loaded effect.
@@ -400,5 +492,150 @@ class FilterParameter {
   @override
   String toString() {
     return 'FilterParameter(name: $name, type: $type, defaultValue: $defaultValue, passId: $passId)';
+  }
+}
+
+/// Background segmentation configuration
+///
+/// Use factory constructors for easy configuration:
+/// - `NosmaiBackgroundSegmentationConfig.color(Colors.green)` - Solid color background
+/// - `NosmaiBackgroundSegmentationConfig.image(imageBytes)` - Image background
+/// - `NosmaiBackgroundSegmentationConfig.video('/path/to/video.mp4')` - Video background
+class NosmaiBackgroundSegmentationConfig {
+  final NosmaiBackgroundSegmentationMode mode;
+  final Color? replacementColor;
+  final Uint8List? replacementImage;
+  final String? replacementVideoPath;
+
+  const NosmaiBackgroundSegmentationConfig._({
+    required this.mode,
+    this.replacementColor,
+    this.replacementImage,
+    this.replacementVideoPath,
+  });
+
+  /// Create a color background configuration
+  factory NosmaiBackgroundSegmentationConfig.color(Color color) {
+    return NosmaiBackgroundSegmentationConfig._(
+      mode: NosmaiBackgroundSegmentationMode.color,
+      replacementColor: color,
+    );
+  }
+
+  /// Create an image background configuration
+  factory NosmaiBackgroundSegmentationConfig.image(Uint8List imageData) {
+    return NosmaiBackgroundSegmentationConfig._(
+      mode: NosmaiBackgroundSegmentationMode.image,
+      replacementImage: imageData,
+    );
+  }
+
+  /// Create a video background configuration
+  factory NosmaiBackgroundSegmentationConfig.video(String videoPath) {
+    return NosmaiBackgroundSegmentationConfig._(
+      mode: NosmaiBackgroundSegmentationMode.video,
+      replacementVideoPath: videoPath,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    final map = <String, dynamic>{
+      'mode': mode.name,
+    };
+
+    if (replacementColor != null) {
+      map['colorRed'] = replacementColor!.red / 255.0;
+      map['colorGreen'] = replacementColor!.green / 255.0;
+      map['colorBlue'] = replacementColor!.blue / 255.0;
+      map['colorAlpha'] = replacementColor!.alpha / 255.0;
+    }
+
+    if (replacementImage != null) {
+      map['imageData'] = replacementImage;
+    }
+
+    if (replacementVideoPath != null) {
+      map['videoPath'] = replacementVideoPath;
+    }
+
+    return map;
+  }
+
+  @override
+  String toString() {
+    return 'NosmaiBackgroundSegmentationConfig(mode: $mode)';
+  }
+}
+
+/// Validation result for a local filter folder
+///
+/// Used by [validateLocalFilters] to return detailed information
+/// about why a filter may not be loading correctly.
+class FilterValidationResult {
+  /// The folder name being validated
+  final String folderName;
+
+  /// Whether the filter is valid and can be loaded
+  final bool isValid;
+
+  /// List of errors that prevent the filter from loading
+  final List<String> errors;
+
+  /// List of warnings (non-blocking issues)
+  final List<String> warnings;
+
+  /// Path to the .nosmai file (if found)
+  final String? nosmaiPath;
+
+  /// Path to the manifest file (if found)
+  final String? manifestPath;
+
+  /// Path to the preview image (if found)
+  final String? previewPath;
+
+  const FilterValidationResult({
+    required this.folderName,
+    required this.isValid,
+    required this.errors,
+    required this.warnings,
+    this.nosmaiPath,
+    this.manifestPath,
+    this.previewPath,
+  });
+
+  factory FilterValidationResult.fromMap(Map<String, dynamic> map) {
+    return FilterValidationResult(
+      folderName: map['folderName']?.toString() ?? '',
+      isValid: map['isValid'] as bool? ?? false,
+      errors: (map['errors'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
+      warnings: (map['warnings'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
+      nosmaiPath: map['nosmaiPath']?.toString(),
+      manifestPath: map['manifestPath']?.toString(),
+      previewPath: map['previewPath']?.toString(),
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'folderName': folderName,
+      'isValid': isValid,
+      'errors': errors,
+      'warnings': warnings,
+      'nosmaiPath': nosmaiPath,
+      'manifestPath': manifestPath,
+      'previewPath': previewPath,
+    };
+  }
+
+  @override
+  String toString() {
+    final status = isValid ? '✅' : '❌';
+    return 'FilterValidationResult($status $folderName, errors: ${errors.length}, warnings: ${warnings.length})';
   }
 }

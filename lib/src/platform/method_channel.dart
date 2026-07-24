@@ -254,6 +254,33 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   }
 
   @override
+  Future<void> clearAREffect() async {
+    try {
+      await methodChannel.invokeMethod('clearAREffect');
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> clearFilter() async {
+    try {
+      await methodChannel.invokeMethod('clearFilter');
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> clearAll() async {
+    try {
+      await methodChannel.invokeMethod('clearAll');
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
   Future<void> setPreviewView() async {
     try {
       await methodChannel.invokeMethod('setPreviewView');
@@ -305,11 +332,62 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   }
 
   @override
+  Future<bool> applyFilter(String filterPath) async {
+    try {
+      final result = await methodChannel.invokeMethod<bool>('applyFilter', {
+        'filterPath': filterPath,
+      });
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> getCloudFiltersWithOptions({
+    NosmaiCloudFilterType? filterType,
+    int? page,
+    int? limit,
+    bool fetchAllPages = true,
+  }) async {
+    try {
+      final Map<String, dynamic> arguments = {
+        'fetchAllPages': fetchAllPages,
+      };
+
+      if (filterType != null) {
+        arguments['filterType'] = filterType.apiValue;
+      }
+      if (page != null) {
+        arguments['page'] = page;
+      }
+      if (limit != null) {
+        arguments['limit'] = limit;
+      }
+
+      final result = await methodChannel
+          .invokeMethod<Map<dynamic, dynamic>>('getCloudFilters', arguments);
+
+      if (result == null) {
+        return {'filters': [], 'pagination': null};
+      }
+
+      return Map<String, dynamic>.from(result);
+    } catch (e) {
+      return {'filters': [], 'pagination': null, 'error': e.toString()};
+    }
+  }
+
+  @override
   Future<List<dynamic>> getCloudFilters() async {
     try {
-      final result =
-          await methodChannel.invokeMethod<List<dynamic>>('getCloudFilters');
-      return result ?? [];
+      // Call with fetchAllPages=true for backward compatibility
+      final result = await getCloudFiltersWithOptions(fetchAllPages: true);
+      final filters = result['filters'];
+      if (filters is List) {
+        return filters;
+      }
+      return [];
     } catch (e) {
       return [];
     }
@@ -329,10 +407,24 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   }
 
   @override
-  Future<List<dynamic>> getLocalFilters() async {
+  Future<bool> removeCloudFilter(String filterId) async {
     try {
-      final result =
-          await methodChannel.invokeMethod<List<dynamic>>('getLocalFilters');
+      final result = await methodChannel.invokeMethod<bool>('removeCloudFilter', {
+        'filterId': filterId,
+      });
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<List<dynamic>> getLocalFilters({bool forceRefresh = false}) async {
+    try {
+      final result = await methodChannel.invokeMethod<List<dynamic>>(
+        'getLocalFilters',
+        {'forceRefresh': forceRefresh},
+      );
       return result ?? [];
     } catch (e) {
       return [];
@@ -340,10 +432,51 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   }
 
   @override
-  Future<List<dynamic>> getFilters() async {
+  Future<List<dynamic>> getLocalEffects() async {
+    try {
+      final result = await methodChannel.invokeMethod<List<dynamic>>('getLocalEffects');
+      return result ?? [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  @override
+  Future<List<dynamic>> getLocalBackgrounds() async {
+    try {
+      final result = await methodChannel.invokeMethod<List<dynamic>>('getLocalBackgrounds');
+      return result ?? [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  @override
+  Future<List<dynamic>> getLocalBeautyEffects() async {
+    try {
+      final result = await methodChannel.invokeMethod<List<dynamic>>('getLocalBeautyEffects');
+      return result ?? [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  @override
+  Future<bool> clearLocalFiltersCache() async {
     try {
       final result =
-          await methodChannel.invokeMethod<List<dynamic>>('getFilters');
+          await methodChannel.invokeMethod<bool>('clearLocalFiltersCache');
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<List<dynamic>> validateLocalFilters() async {
+    try {
+      final result = await methodChannel
+          .invokeMethod<List<dynamic>>('validateLocalFilters');
       return result ?? [];
     } catch (e) {
       return [];
@@ -501,28 +634,6 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   }
 
   @override
-  Future<void> applyLipstick(double intensity) async {
-    try {
-      await methodChannel.invokeMethod('applyLipstick', {
-        'intensity': intensity,
-      });
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  @override
-  Future<void> applyBlusher(double intensity) async {
-    try {
-      await methodChannel.invokeMethod('applyBlusher', {
-        'intensity': intensity,
-      });
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  @override
   Future<void> applySkinSmoothing(double level) async {
     try {
       await methodChannel.invokeMethod('applySkinSmoothing', {
@@ -545,54 +656,9 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   }
 
   @override
-  Future<void> applyFaceSlimming(double level) async {
-    try {
-      await methodChannel.invokeMethod('applyFaceSlimming', {
-        'level': level,
-      });
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  @override
-  Future<void> applyEyeEnlargement(double level) async {
-    try {
-      await methodChannel.invokeMethod('applyEyeEnlargement', {
-        'level': level,
-      });
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  @override
-  Future<void> applyNoseSize(double level) async {
-    try {
-      await methodChannel.invokeMethod('applyNoseSize', {
-        'level': level,
-      });
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  @override
   Future<void> applySharpening(double level) async {
     try {
       await methodChannel.invokeMethod('applySharpening', {
-        'level': level,
-      });
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  @override
-  Future<void> applyMakeupBlendLevel(String filterName, double level) async {
-    try {
-      await methodChannel.invokeMethod('applyMakeupBlendLevel', {
-        'filterName': filterName,
         'level': level,
       });
     } catch (e) {
@@ -644,15 +710,6 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'saturation': saturation,
         'brightness': brightness,
       });
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  @override
-  Future<void> resetHSBFilter() async {
-    try {
-      await methodChannel.invokeMethod('resetHSBFilter');
     } catch (e) {
       rethrow;
     }
@@ -871,5 +928,389 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'textureId': textureId,
       });
     } catch (_) {}
+  }
+
+  // Background Segmentation Methods
+  @override
+  Future<bool> isAdvancedFiltersEnabled() async {
+    try {
+      final result =
+          await methodChannel.invokeMethod<bool>('isAdvancedFiltersEnabled');
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> setBackgroundSegmentation(
+      NosmaiBackgroundSegmentationConfig config) async {
+    try {
+      final result = await methodChannel
+          .invokeMethod<bool>('setBackgroundSegmentation', config.toMap());
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // Lipstick Methods
+
+  @override
+  Future<bool> applyLipstick({
+    required NosmaiLipstickStyle style,
+    double intensity = 0.5,
+  }) async {
+    try {
+      final result = await methodChannel.invokeMethod<bool>('applyLipstick', {
+        'style': style.value,
+        'intensity': intensity,
+      });
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> setLipstickIntensity(double intensity) async {
+    try {
+      await methodChannel.invokeMethod('setLipstickIntensity', {
+        'intensity': intensity,
+      });
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> removeLipstick() async {
+    try {
+      await methodChannel.invokeMethod('removeLipstick');
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<bool> hasLipstick() async {
+    try {
+      final result = await methodChannel.invokeMethod<bool>('hasLipstick');
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getLipstickColors() async {
+    try {
+      final result =
+          await methodChannel.invokeMethod<List<dynamic>>('getLipstickColors');
+      if (result == null) return [];
+      return result
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+    } catch (e) {
+      return [];
+    }
+  }
+
+  // Eyeshadow Methods
+
+  @override
+  Future<bool> applyEyeshadow({
+    required NosmaiEyeshadowStyle style,
+    double intensity = 0.5,
+  }) async {
+    try {
+      final result = await methodChannel.invokeMethod<bool>('applyEyeshadow', {
+        'style': style.value,
+        'intensity': intensity,
+      });
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> setEyeshadowIntensity(double intensity) async {
+    try {
+      await methodChannel.invokeMethod('setEyeshadowIntensity', {
+        'intensity': intensity,
+      });
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> removeEyeshadow() async {
+    try {
+      await methodChannel.invokeMethod('removeEyeshadow');
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<bool> hasEyeshadow() async {
+    try {
+      final result = await methodChannel.invokeMethod<bool>('hasEyeshadow');
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // Blusher Methods
+
+  @override
+  Future<bool> applyBlusher({
+    required NosmaiBlusherStyle style,
+    double intensity = 0.5,
+  }) async {
+    try {
+      final result = await methodChannel.invokeMethod<bool>('applyBlusher', {
+        'style': style.value,
+        'intensity': intensity,
+      });
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> setBlusherIntensity(double intensity) async {
+    try {
+      await methodChannel.invokeMethod('setBlusherIntensity', {
+        'intensity': intensity,
+      });
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> removeBlusher() async {
+    try {
+      await methodChannel.invokeMethod('removeBlusher');
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<bool> hasBlusher() async {
+    try {
+      final result = await methodChannel.invokeMethod<bool>('hasBlusher');
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // Eyelash Methods
+
+  @override
+  Future<bool> applyEyelash({
+    required NosmaiEyelashStyle style,
+    double intensity = 0.5,
+  }) async {
+    try {
+      final result = await methodChannel.invokeMethod<bool>('applyEyelash', {
+        'style': style.value,
+        'intensity': intensity,
+      });
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> setEyelashIntensity(double intensity) async {
+    try {
+      await methodChannel.invokeMethod('setEyelashIntensity', {
+        'intensity': intensity,
+      });
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> removeEyelash() async {
+    try {
+      await methodChannel.invokeMethod('removeEyelash');
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<bool> hasEyelash() async {
+    try {
+      final result = await methodChannel.invokeMethod<bool>('hasEyelash');
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // Eyebrow Methods
+
+  @override
+  Future<bool> applyEyebrow({
+    required NosmaiEyebrowStyle style,
+    double intensity = 0.5,
+  }) async {
+    try {
+      final result = await methodChannel.invokeMethod<bool>('applyEyebrow', {
+        'style': style.value,
+        'intensity': intensity,
+      });
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> setEyebrowIntensity(double intensity) async {
+    try {
+      await methodChannel.invokeMethod('setEyebrowIntensity', {
+        'intensity': intensity,
+      });
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> removeEyebrow() async {
+    try {
+      await methodChannel.invokeMethod('removeEyebrow');
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<bool> hasEyebrow() async {
+    try {
+      final result = await methodChannel.invokeMethod<bool>('hasEyebrow');
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // Face Morphing Methods
+
+  @override
+  Future<void> setFaceSlimLevel(double level) async {
+    try {
+      await methodChannel.invokeMethod('setFaceSlimLevel', {
+        'level': level,
+      });
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> setEyeSizeLevel(double level) async {
+    try {
+      await methodChannel.invokeMethod('setEyeSizeLevel', {
+        'level': level,
+      });
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> setNoseSlimLevel(double level) async {
+    try {
+      await methodChannel.invokeMethod('setNoseSlimLevel', {
+        'level': level,
+      });
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> removeAllMorphing() async {
+    try {
+      await methodChannel.invokeMethod('removeAllMorphing');
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  // Eye Coloring Methods
+
+  @override
+  Future<bool> setEyeColor({
+    required double r,
+    required double g,
+    required double b,
+    double intensity = 0.5,
+  }) async {
+    try {
+      final result = await methodChannel.invokeMethod<bool>('setEyeColor', {
+        'r': r,
+        'g': g,
+        'b': b,
+        'intensity': intensity,
+      });
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> setEyeColorIntensity(double intensity) async {
+    try {
+      await methodChannel.invokeMethod('setEyeColorIntensity', {
+        'intensity': intensity,
+      });
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> removeEyeColoring() async {
+    try {
+      await methodChannel.invokeMethod('removeEyeColoring');
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  // Utility Methods
+
+  @override
+  Future<void> removeAllMakeup() async {
+    try {
+      await methodChannel.invokeMethod('removeAllMakeup');
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> removeAllBeautyEffects() async {
+    try {
+      await methodChannel.invokeMethod('removeAllBeautyEffects');
+    } catch (e) {
+      rethrow;
+    }
   }
 }
