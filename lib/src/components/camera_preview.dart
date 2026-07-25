@@ -91,8 +91,10 @@ class _NosmaiCameraPreviewState extends State<NosmaiCameraPreview>
 
     WidgetsBinding.instance.removeObserver(this);
 
-    _nosmaiFlutter.stopProcessing().catchError((_) {});
-    _cleanupOnDispose();
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      _nosmaiFlutter.stopProcessing().catchError((_) {});
+      _cleanupOnDispose();
+    }
 
     super.dispose();
   }
@@ -122,9 +124,10 @@ class _NosmaiCameraPreviewState extends State<NosmaiCameraPreview>
   Future<void> _pauseCamera() async {
     try {
       if (defaultTargetPlatform == TargetPlatform.android) {
-        // Best-effort stop on Android (no-op if not implemented)
-        if (_isInitialized && _nosmaiFlutter.isProcessing) {
-          await _nosmaiFlutter.stopProcessing();
+        // Keep the GL pipeline/view alive and only release camera hardware.
+        // The native PlatformView owns full cleanup when the widget is disposed.
+        if (_isInitialized) {
+          await _nosmaiFlutter.pauseCamera();
         }
       } else if (_isInitialized && _nosmaiFlutter.isProcessing) {
         await _nosmaiFlutter.stopProcessing();
@@ -138,11 +141,19 @@ class _NosmaiCameraPreviewState extends State<NosmaiCameraPreview>
     try {
       if (!mounted) return;
 
-      debugPrint("App Resumed: Re-initializing camera preview...");
-      await _nosmaiFlutter.reinitializePreview();
+      debugPrint("App Resumed: Resuming camera preview...");
 
-      if (!_nosmaiFlutter.isProcessing) {
-        await _nosmaiFlutter.startProcessing();
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        final resumed = await _nosmaiFlutter.resumeCamera();
+        if (!resumed && !_nosmaiFlutter.isProcessing) {
+          await _nosmaiFlutter.startProcessing();
+        }
+      } else {
+        await _nosmaiFlutter.reinitializePreview();
+
+        if (!_nosmaiFlutter.isProcessing) {
+          await _nosmaiFlutter.startProcessing();
+        }
       }
 
       if (mounted) {

@@ -51,7 +51,13 @@ android {
     }
 
     dependencies {
-        compileOnly(name: 'nosmai-release', ext: 'aar')
+        // DEV-ONLY (development phase): compile against the SDK SOURCE module so
+        // new SDK APIs are available without rebuilding the .aar. The host app's
+        // settings.gradle must include ':nosmai' (see example/android/settings.gradle).
+        // TO REVERT for .aar-based builds / distribution: uncomment the .aar line
+        // and comment out compileOnly project(':nosmai').
+        // compileOnly(name: 'nosmai-release', ext: 'aar')
+        compileOnly project(':nosmai')
 
         // Test dependencies
         testImplementation("org.jetbrains.kotlin:kotlin-test")

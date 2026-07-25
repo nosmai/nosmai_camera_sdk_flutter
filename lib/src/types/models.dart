@@ -1,6 +1,7 @@
 /// Nosmai Flutter Plugin Data Models
 ///
 /// This file contains all the data model classes used by the Nosmai Flutter plugin.
+library;
 
 import 'dart:typed_data';
 import 'dart:ui';
@@ -18,6 +19,13 @@ int? _parseIntSafely(dynamic value) {
     return doubleValue?.toInt();
   }
   return null;
+}
+
+String _normalizeFilterType(dynamic value) {
+  final raw = value?.toString().trim().toLowerCase();
+  if (raw == null || raw.isEmpty) return '';
+  final normalized = raw.replaceAll('-', '_');
+  return normalized == 'beautyeffect' ? 'beauty_effect' : normalized;
 }
 
 /// Filter information for both local and cloud filters
@@ -86,7 +94,8 @@ class NosmaiFilter {
   bool get isBackground => filterCategory == NosmaiFilterCategory.background;
 
   /// Check if this is a beauty effect
-  bool get isBeautyEffect => filterCategory == NosmaiFilterCategory.beautyEffect;
+  bool get isBeautyEffect =>
+      filterCategory == NosmaiFilterCategory.beautyEffect;
 
   /// Get the local filter type based on filterCategory
   NosmaiLocalFilterType get localFilterType {
@@ -110,13 +119,21 @@ class NosmaiFilter {
   factory NosmaiFilter.fromMap(Map<String, dynamic> map) {
     final String typeString = map['type']?.toString() ?? 'local';
     NosmaiFilterSourceType parsedSourceType;
-    final filterTypeString = map['filterType']?.toString().toLowerCase();
+    final filterTypeString = _normalizeFilterType(
+      map['filterType'] ?? map['sourceType'] ?? map['category'],
+    );
     switch (filterTypeString) {
       case 'filter':
         parsedSourceType = NosmaiFilterSourceType.filter;
         break;
       case 'effect':
         parsedSourceType = NosmaiFilterSourceType.effect;
+        break;
+      case 'background':
+        parsedSourceType = NosmaiFilterSourceType.background;
+        break;
+      case 'beauty_effect':
+        parsedSourceType = NosmaiFilterSourceType.beautyEffect;
         break;
       default:
         // Default to effect for backward compatibility
@@ -126,11 +143,10 @@ class NosmaiFilter {
 
     // Parse filter category from filterType or category field
     NosmaiFilterCategory parsedFilterCategory = NosmaiFilterCategory.unknown;
-    final categoryString =
-        (map['filterType'] ?? map['category'] ?? map['filterCategory'])
-            ?.toString()
-            .toLowerCase();
-    if (categoryString != null) {
+    final categoryString = _normalizeFilterType(
+      map['filterType'] ?? map['category'] ?? map['filterCategory'],
+    );
+    if (categoryString.isNotEmpty) {
       switch (categoryString) {
         case 'filter':
           parsedFilterCategory = NosmaiFilterCategory.filter;
@@ -141,6 +157,7 @@ class NosmaiFilter {
         case 'background':
           parsedFilterCategory = NosmaiFilterCategory.background;
           break;
+        case 'beauty_effect':
         case 'beautyeffect':
           parsedFilterCategory = NosmaiFilterCategory.beautyEffect;
           break;
@@ -431,7 +448,8 @@ class NosmaiPaginationInfo {
       totalPages: totalPages,
       totalItems: _parseIntSafely(map['totalItems']) ?? 0,
       itemsPerPage: _parseIntSafely(map['itemsPerPage']) ??
-                   _parseIntSafely(map['limit']) ?? 20,
+          _parseIntSafely(map['limit']) ??
+          20,
       hasNextPage: map['hasNextPage'] as bool? ?? (currentPage < totalPages),
       hasPreviousPage: map['hasPreviousPage'] as bool? ?? (currentPage > 1),
     );
@@ -539,15 +557,13 @@ class NosmaiBackgroundSegmentationConfig {
   }
 
   Map<String, dynamic> toMap() {
-    final map = <String, dynamic>{
-      'mode': mode.name,
-    };
+    final map = <String, dynamic>{'mode': mode.name};
 
     if (replacementColor != null) {
-      map['colorRed'] = replacementColor!.red / 255.0;
-      map['colorGreen'] = replacementColor!.green / 255.0;
-      map['colorBlue'] = replacementColor!.blue / 255.0;
-      map['colorAlpha'] = replacementColor!.alpha / 255.0;
+      map['colorRed'] = replacementColor!.r;
+      map['colorGreen'] = replacementColor!.g;
+      map['colorBlue'] = replacementColor!.b;
+      map['colorAlpha'] = replacementColor!.a;
     }
 
     if (replacementImage != null) {

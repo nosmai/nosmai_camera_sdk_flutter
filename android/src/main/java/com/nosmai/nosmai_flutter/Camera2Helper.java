@@ -1,5 +1,6 @@
 package com.nosmai.nosmai_flutter;
 
+
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Context;
@@ -13,12 +14,12 @@ import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CaptureRequest;
 import android.hardware.camera2.params.StreamConfigurationMap;
+import android.util.Range;
 import android.media.Image;
 import android.media.ImageReader;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.util.Log;
-import android.util.Range;
 import android.util.Size;
 import android.view.Surface;
 
@@ -27,8 +28,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.app.ActivityCompat;
 
+
 import java.nio.ByteBuffer;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
@@ -36,456 +37,819 @@ import java.util.List;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Minimal Camera2 helper to feed YUV frames to NosmaiPreviewView.
- */
 @Keep
 public class Camera2Helper {
     private static final String TAG = "Camera2Helper";
+    private static final long CAMERA_OPEN_CLOSE_TIMEOUT_MS = 2500;
+    private static final long CAMERA_DEVICE_CLOSE_TIMEOUT_MS = 1000;
+    public static final int CAMERA_FACING =
+            CameraCharacteristics.LENS_FACING_FRONT;
 
+    public enum InputMode {
+        YUV,
+        OES
+    }
+    
+    private int mCurrentCameraFacing = CAMERA_FACING;
+
+    private Context mContext;
+    private volatile CameraDevice mCameraDevice;
+    private volatile CameraCaptureSession mCaptureSession;
+    private Surface mPreviewSurface; // Optional OES preview surface
+    private SurfaceTexture mPreviewSurfaceTexture;
+    private boolean mOwnsPreviewSurface = false;
+    private ImageReader mImageReader;
+    private Size mPreviewSize;
+    private HandlerThread mBackgroundThread;
+    private Handler mBackgroundHandler;
+    private Semaphore mCameraOpenCloseLock = new Semaphore(1);
+    private final Semaphore mCameraClosedLock = new Semaphore(0);
+    private int mSensorOrientation;
+    private int mTargetWidth = 1280;
+    private int mTargetHeight = 720;
+    private FrameCallback mFrameCallback;
+    private PreviewSizeCallback mPreviewSizeCallback;
+    private CameraErrorCallback mCameraErrorCallback;
+    private CameraReadyCallback mCameraReadyCallback;
+    private CameraCharacteristics mCameraCharacteristics; // 📊 Store camera characteristics
+    private InputMode mInputMode = InputMode.YUV;
+
+    private volatile boolean mIsCameraOpened = false;
+    private volatile boolean mOpeningCamera = false;
+    private volatile boolean mClosingCamera = false;
+
+    // 🚀 SMART BUFFER REUSE: Simple reusable buffer for current session
+    private byte[] mReuseBuffer = null;
+    private int mLastBufferSize = 0;
+
+    // public interface FrameCallback {
+    //     void onFrameAvailable(byte[] rgbaData, int width, int height);
+    // }
     public interface FrameCallback {
         void onFrameAvailable(ByteBuffer y, ByteBuffer u, ByteBuffer v,
-                int width, int height,
-                int yStride, int uStride, int vStride,
-                int uPixelStride, int vPixelStride);
+                              int width, int height,
+                              int yStride, int uStride, int vStride,
+                              int uPixelStride, int vPixelStride);
     }
 
-    private final Context context;
-    private final boolean requestFront;
-    private int currentFacing = CameraCharacteristics.LENS_FACING_FRONT;
-    private CameraDevice cameraDevice;
-    private CameraCaptureSession captureSession;
-    private ImageReader imageReader;
-    private Size previewSize;
-    private HandlerThread bgThread;
-    private Handler bgHandler;
-    private final Semaphore cameraLock = new Semaphore(1);
-    public int sensorOrientation = 0;
-    private FrameCallback frameCallback;
-    private Surface previewSurface;
-    private int targetWidth = 1280;
-    private int targetHeight = 720;
-    private int retryCount = 0;
-    private static final int MAX_RETRIES = 2;
-    private long openSeq = 0;
-    private boolean retryScheduled = false;
-    private boolean stopped = false;
-    private Runnable retryRunnable;
-
-    // Flash and Torch state
-    private int flashMode = CaptureRequest.FLASH_MODE_OFF;
-    private int torchMode = CaptureRequest.FLASH_MODE_OFF;
-
-    public Camera2Helper(Context context, boolean isFront) {
-        this.context = context.getApplicationContext();
-        this.requestFront = isFront;
-        this.currentFacing = isFront ? CameraCharacteristics.LENS_FACING_FRONT : CameraCharacteristics.LENS_FACING_BACK;
+    public interface PreviewSizeCallback {
+        void onPreviewSizeSelected(int width, int height);
     }
 
-    public void setFrameCallback(FrameCallback cb) {
-        this.frameCallback = cb;
+    public interface CameraErrorCallback {
+        void onCameraError(String reason);
     }
 
-    public int getSensorOrientation() {
-        return sensorOrientation;
+    public interface CameraReadyCallback {
+        void onCameraReady();
+    }
+    
+
+
+    public Camera2Helper(Context context) {
+        mContext = context;
+    }
+    
+    public Camera2Helper(Context context, boolean isFrontCamera) {
+        mContext = context;
+        mCurrentCameraFacing = isFrontCamera ? 
+            CameraCharacteristics.LENS_FACING_FRONT : 
+            CameraCharacteristics.LENS_FACING_BACK;
     }
 
-    public boolean isFrontCamera() {
-        return currentFacing == CameraCharacteristics.LENS_FACING_FRONT;
+
+    public void setFrameCallback(FrameCallback callback) {
+        mFrameCallback = callback;
     }
 
-    public int getPreviewWidth() {
-        return previewSize != null ? previewSize.getWidth() : 0;
+    public void setPreviewSizeCallback(PreviewSizeCallback callback) {
+        mPreviewSizeCallback = callback;
     }
 
-    public int getPreviewHeight() {
-        return previewSize != null ? previewSize.getHeight() : 0;
+    public void setCameraErrorCallback(CameraErrorCallback callback) {
+        mCameraErrorCallback = callback;
     }
 
-    public void setPreviewSurface(@Nullable Surface surface) {
-        this.previewSurface = surface;
-    }
-
-    // Allow changing facing without recreating helper to speed up switches
-    public void setFacing(boolean isFront) {
-        this.currentFacing = isFront ? CameraCharacteristics.LENS_FACING_FRONT : CameraCharacteristics.LENS_FACING_BACK;
-    }
-
-    // Flash and Torch control methods
-    public void setFlashMode(int mode) {
-        this.flashMode = mode;
-        updateCaptureRequest();
-    }
-
-    public int getFlashMode() {
-        return this.flashMode;
-    }
-
-    public void setTorchMode(int mode) {
-        this.torchMode = mode;
-        updateCaptureRequest();
-    }
-
-    public int getTorchMode() {
-        return this.torchMode;
-    }
-
-    private void updateCaptureRequest() {
-        if (captureSession != null && cameraDevice != null) {
-            try {
-                CaptureRequest.Builder req = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-                if (imageReader != null) {
-                    req.addTarget(imageReader.getSurface());
-                }
-                if (previewSurface != null) {
-                    req.addTarget(previewSurface);
-                }
-
-                // Apply flash mode
-                req.set(CaptureRequest.FLASH_MODE, flashMode);
-
-                // Apply torch mode (using CONTROL_AE_MODE)
-                if (torchMode == CaptureRequest.FLASH_MODE_TORCH) {
-                    req.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
-                    req.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH);
-                } else {
-                    req.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH);
-                }
-
-                // Standard settings
-                try {
-                    req.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, new Range<>(15, 30));
-                } catch (Exception ignored) {
-                }
-                try {
-                    req.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
-                } catch (Exception ignored) {
-                }
-
-                captureSession.setRepeatingRequest(req.build(), null, bgHandler);
-            } catch (Exception e) {
-                Log.e(TAG, "Failed to update capture request with flash/torch settings", e);
-            }
-        }
+    public void setCameraReadyCallback(CameraReadyCallback callback) {
+        mCameraReadyCallback = callback;
     }
 
     public void setTargetDimensions(int width, int height) {
-        this.targetWidth = width;
-        this.targetHeight = height;
+        if (width > 0 && height > 0) {
+            mTargetWidth = width;
+            mTargetHeight = height;
+        }
     }
 
-    public void startCamera() {
-        stopped = false;
-        startBg();
-        openCamera();
+    public void setFacing(boolean isFront) {
+        mCurrentCameraFacing = isFront
+                ? CameraCharacteristics.LENS_FACING_FRONT
+                : CameraCharacteristics.LENS_FACING_BACK;
+    }
+
+    public void setInputMode(@NonNull InputMode inputMode) {
+        mInputMode = inputMode;
+        if (inputMode == InputMode.OES) {
+            mFrameCallback = null;
+        }
+    }
+
+    public boolean startCamera() {
+        if (isCameraStarting() || isCameraOpened()) {
+            Log.d(TAG, "Camera start ignored; open is already active or pending");
+            return true;
+        }
+        startBackgroundThread();
+        return openCamera();
     }
 
     public void stopCamera() {
-        stopped = true;
-        cancelRetry();
-        closeCamera();
-        stopBg();
+        Log.d(TAG, "Stopping camera...");
+        try {
+            closeCamera();
+            stopBackgroundThread();
+            Log.d(TAG, "✅ Camera stopped successfully");
+        } catch (Exception e) {
+            Log.e(TAG, "Error during camera stop: " + e.getMessage());
+        }
     }
 
     public void cancelRetry() {
-        retryScheduled = false;
-        if (bgHandler != null && retryRunnable != null) {
-            bgHandler.removeCallbacks(retryRunnable);
+        // Demo helper does not keep retry runnables; retained for Flutter plugin lifecycle compatibility.
+    }
+
+    private void startBackgroundThread() {
+        if (mBackgroundThread != null) {
+            return;
         }
-        retryRunnable = null;
+        mBackgroundThread = new HandlerThread("CameraBackground");
+        mBackgroundThread.start();
+        mBackgroundHandler = new Handler(mBackgroundThread.getLooper());
     }
 
-    private void startBg() {
-        bgThread = new HandlerThread("CameraBg");
-        bgThread.start();
-        bgHandler = new Handler(bgThread.getLooper());
-    }
-
-    private void stopBg() {
-        if (bgThread != null) {
-            bgThread.quitSafely();
-            try {
-                bgThread.join();
-            } catch (InterruptedException ignore) {
+    private void stopBackgroundThread() {
+        if (mBackgroundThread != null) {
+            if (mBackgroundHandler != null) {
+                mBackgroundHandler.removeCallbacksAndMessages(null);
             }
-            bgThread = null;
-            bgHandler = null;
+            mBackgroundThread.quitSafely();
+            try {
+                mBackgroundThread.join();
+                mBackgroundThread = null;
+                mBackgroundHandler = null;
+            } catch (InterruptedException e) {
+                Log.e(TAG, "Interrupted when stopping background thread", e);
+            }
         }
     }
 
     @SuppressLint("MissingPermission")
-    private void openCamera() {
-        if (ActivityCompat.checkSelfPermission(context,
-                Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+    private boolean openCamera() {
+        if (ActivityCompat.checkSelfPermission(mContext, Manifest.permission.CAMERA)
+                != PackageManager.PERMISSION_GRANTED) {
             Log.e(TAG, "No camera permission");
-            return;
+            return false;
         }
-        CameraManager manager = (CameraManager) context.getSystemService(Context.CAMERA_SERVICE);
+
+        CameraManager manager = (CameraManager) mContext.getSystemService(Context.CAMERA_SERVICE);
+        boolean lockAcquired = false;
         try {
-            retryScheduled = false;
-            final long seq = ++openSeq;
-            String cameraId = chooseCamera(manager);
+            String cameraId = getCameraId(manager);
             if (cameraId == null) {
-                Log.e(TAG, "No camera found");
-                return;
+                Log.e(TAG, "Failed to find appropriate camera");
+                return false;
             }
-            CameraCharacteristics chars = manager.getCameraCharacteristics(cameraId);
-            sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION);
-            StreamConfigurationMap map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
-            Size[] sizes = map != null ? map.getOutputSizes(SurfaceTexture.class) : null;
-            if (sizes == null) {
-                return;
+
+            // Get camera characteristics
+            mCameraCharacteristics = manager.getCameraCharacteristics(cameraId);
+            StreamConfigurationMap map =
+                    mCameraCharacteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+            if (map == null) {
+                Log.e(TAG, "Cannot get available preview sizes");
+                return false;
             }
-            previewSize = chooseOptimalSize(sizes, targetWidth, targetHeight);
 
-            imageReader = ImageReader.newInstance(previewSize.getWidth(), previewSize.getHeight(),
-                    ImageFormat.YUV_420_888, 3);
-            imageReader.setOnImageAvailableListener(onImage, bgHandler);
+            // Get sensor orientation
+            mSensorOrientation = mCameraCharacteristics.get(CameraCharacteristics.SENSOR_ORIENTATION);
 
-            if (!cameraLock.tryAcquire(2500, TimeUnit.MILLISECONDS)) {
-                throw new RuntimeException("Timeout locking camera open");
+            Size[] outputSizes = mInputMode == InputMode.OES
+                    ? map.getOutputSizes(SurfaceTexture.class)
+                    : map.getOutputSizes(ImageFormat.YUV_420_888);
+            if (outputSizes == null || outputSizes.length == 0) {
+                outputSizes = map.getOutputSizes(SurfaceTexture.class);
             }
-            manager.openCamera(cameraId, new CameraDevice.StateCallback() {
-                @Override
-                public void onOpened(@NonNull CameraDevice camera) {
-                    // Hold the lock while creating session to avoid races with close
-                    if (seq != openSeq) {
-                        camera.close();
-                        cameraLock.release();
-                        return;
-                    }
-                    if (stopped) {
-                        camera.close();
-                        cameraLock.release();
-                        return;
-                    }
-                    cameraDevice = camera;
-                    try {
-                        createSession();
-                    } finally {
-                        cameraLock.release();
-                    }
-                }
+            if (outputSizes == null || outputSizes.length == 0) {
+                Log.e(TAG, "No supported camera output sizes available");
+                return false;
+            }
 
-                @Override
-                public void onDisconnected(@NonNull CameraDevice camera) {
-                    cameraLock.release();
-                    camera.close();
-                    if (seq != openSeq)
-                        return;
-                    cameraDevice = null;
-                    scheduleRetry();
-                }
+            // Cap the preview to 720p. The back camera exposes 1080p and the front
+            // usually ~720p; running the back at 1080p pushes ~2x the pixels through
+            // the per-pixel GPU/OES pipeline (~8-10 full-res passes) → the back-camera
+            // fps drop. Capping to 1280x720 matches both cameras (~0.9M px) and lifts
+            // back-camera fps with no visible quality loss on a phone preview.
+            mPreviewSize = chooseOptimalSize(outputSizes, mTargetWidth, mTargetHeight);
+            Log.i(TAG, "📐 Selected preview size: " + mPreviewSize.getWidth()
+                    + "x" + mPreviewSize.getHeight()
+                    + ", sensorOrientation=" + mSensorOrientation
+                    + ", inputMode=" + mInputMode);
 
-                @Override
-                public void onError(@NonNull CameraDevice camera, int error) {
-                    cameraLock.release();
-                    camera.close();
-                    if (seq != openSeq)
-                        return;
-                    cameraDevice = null;
-                    scheduleRetry();
+            if (mInputMode == InputMode.OES) {
+                if (!ensureOesPreviewSurface()) {
+                    Log.e(TAG, "OES input selected but SurfaceTexture is not ready");
+                    return false;
                 }
-            }, bgHandler);
-        } catch (Exception e) {
-            scheduleRetry();
+                if (mPreviewSizeCallback != null) {
+                    mPreviewSizeCallback.onPreviewSizeSelected(
+                            mPreviewSize.getWidth(), mPreviewSize.getHeight());
+                }
+            } else {
+                // PERFORMANCE FIX: Increase buffers for smoother pipeline
+                mImageReader = ImageReader.newInstance(
+                        mPreviewSize.getWidth(), mPreviewSize.getHeight(), ImageFormat.YUV_420_888, 3);
+                mImageReader.setOnImageAvailableListener(mOnImageAvailableListener, mBackgroundHandler);
+            }
+
+
+            // Open camera
+            if (!mCameraOpenCloseLock.tryAcquire(CAMERA_OPEN_CLOSE_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                throw new RuntimeException("Time out waiting to lock camera opening.");
+            }
+            lockAcquired = true;
+            mClosingCamera = false;
+            mOpeningCamera = true;
+
+            manager.openCamera(cameraId, mStateCallback, mBackgroundHandler);
+            return true;
+        } catch (CameraAccessException e) {
+            Log.e(TAG, "Failed to access camera", e);
+        } catch (InterruptedException e) {
+            Log.e(TAG, "Interrupted while trying to lock camera opening", e);
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Failed to open camera", e);
         }
+
+        if (lockAcquired) {
+            mOpeningCamera = false;
+            mCameraOpenCloseLock.release();
+        }
+        return false;
     }
 
-    private String chooseCamera(CameraManager manager) throws CameraAccessException {
-        for (String id : manager.getCameraIdList()) {
-            CameraCharacteristics c = manager.getCameraCharacteristics(id);
-            Integer facing = c.get(CameraCharacteristics.LENS_FACING);
-            if (facing != null && facing == currentFacing)
-                return id;
-        }
-        String[] ids = manager.getCameraIdList();
-        return ids.length > 0 ? ids[0] : null;
-    }
-
-    private Size chooseOptimalSize(Size[] choices, int targetWidth, int targetHeight) {
-        final double TARGET_ASPECT_RATIO = 16.0 / 9.0;
-        final double ASPECT_TOLERANCE = 0.05;
-
-        List<Size> suitable16x9Sizes = new ArrayList<>();
-
-        for (Size size : choices) {
-            int width = Math.max(size.getWidth(), size.getHeight());
-            int height = Math.min(size.getWidth(), size.getHeight());
-
-            double aspectRatio = (double) width / height;
-            if (Math.abs(aspectRatio - TARGET_ASPECT_RATIO) < ASPECT_TOLERANCE) {
-                suitable16x9Sizes.add(size);
-            }
-        }
-
-        if (!suitable16x9Sizes.isEmpty()) {
-            Size optimalSize = suitable16x9Sizes.get(0);
-            int minDiff = Integer.MAX_VALUE;
-
-            int idealHeight = 720;
-            for (Size size : suitable16x9Sizes) {
-                int height = Math.min(size.getWidth(), size.getHeight());
-                int diff = Math.abs(height - idealHeight);
-                if (diff < minDiff) {
-                    minDiff = diff;
-                    optimalSize = size;
+    private String getCameraId(CameraManager manager) {
+        try {
+            for (String cameraId : manager.getCameraIdList()) {
+                CameraCharacteristics characteristics = manager.getCameraCharacteristics(cameraId);
+                Integer facing = characteristics.get(CameraCharacteristics.LENS_FACING);
+                if (facing != null && facing == mCurrentCameraFacing) {
+                    return cameraId;
                 }
             }
-            return optimalSize;
+            // If front camera not found, try to use any available camera
+            if (manager.getCameraIdList().length > 0) {
+                return manager.getCameraIdList()[0];
+            }
+        } catch (CameraAccessException e) {
+//            Log.e(TAG, "Failed to get camera ID", e);
         }
+        return null;
+    }
 
-        return Collections.max(Arrays.asList(choices), new Comparator<Size>() {
+    private Size chooseOptimalSize(Size[] choices, int width, int height) {
+        List<Size> bigEnough = Arrays.asList(choices);
+
+        // Sort by area
+        Collections.sort(bigEnough, new Comparator<Size>() {
             @Override
-            public int compare(Size a, Size b) {
-                return Long.signum((long) a.getWidth() * a.getHeight() - (long) b.getWidth() * b.getHeight());
+            public int compare(Size lhs, Size rhs) {
+                // Sort in descending order
+                return Long.signum((long) rhs.getWidth() * rhs.getHeight()
+                        - (long) lhs.getWidth() * lhs.getHeight());
             }
         });
+
+        // Choose one that doesn't exceed target resolution and is large enough
+        for (Size option : bigEnough) {
+            if (option.getWidth() <= width && option.getHeight() <= height) {
+                return option;
+            }
+        }
+
+        // If no suitable size found, choose the smallest one
+        return bigEnough.get(bigEnough.size() - 1);
+    }
+    
+
+    private final CameraDevice.StateCallback mStateCallback = new CameraDevice.StateCallback() {
+        @Override
+        public void onOpened(@NonNull CameraDevice cameraDevice) {
+            releaseOpeningLockIfNeeded();
+            if (mClosingCamera) {
+                Log.w(TAG, "Camera opened after close was requested; closing immediately");
+                mCameraClosedLock.drainPermits();
+                cameraDevice.close();
+                mIsCameraOpened = false;
+                return;
+            }
+            mCameraDevice = cameraDevice;
+            createCaptureSession();
+        }
+
+        @Override
+        public void onDisconnected(@NonNull CameraDevice cameraDevice) {
+            Log.w(TAG, "Camera device disconnected - cleaning up resources");
+            releaseOpeningLockIfNeeded();
+            cameraDevice.close();
+            mCameraDevice = null;
+            closeCaptureSessionQuietly();
+            mIsCameraOpened = false;
+            notifyCameraError("Camera device disconnected");
+        }
+
+        @Override
+        public void onError(@NonNull CameraDevice cameraDevice, int error) {
+            Log.e(TAG, "Camera device error: " + error + " - cleaning up resources");
+            releaseOpeningLockIfNeeded();
+            cameraDevice.close();
+            mCameraDevice = null;
+            closeCaptureSessionQuietly();
+            mIsCameraOpened = false;
+            notifyCameraError("Camera device error: " + error);
+        }
+
+        @Override
+        public void onClosed(@NonNull CameraDevice cameraDevice) {
+            mClosingCamera = false;
+            mCameraClosedLock.release();
+        }
+    };
+
+    private void releaseOpeningLockIfNeeded() {
+        if (mOpeningCamera) {
+            mOpeningCamera = false;
+            mCameraOpenCloseLock.release();
+        }
     }
 
-    private void createSession() {
+    private void createCaptureSession() {
         try {
-            if (cameraDevice == null || imageReader == null)
-                return;
-            List<Surface> targets = new ArrayList<>();
-            Surface yuv = imageReader.getSurface();
-            targets.add(yuv);
-            if (previewSurface != null)
-                targets.add(previewSurface);
+            if (mCameraDevice == null) return;
 
-            final CaptureRequest.Builder req = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-            req.addTarget(yuv);
-            if (previewSurface != null)
-                req.addTarget(previewSurface);
+            // Build exactly the target set for the selected input mode.
+            java.util.ArrayList<Surface> targets = new java.util.ArrayList<>();
+            mPreviewRequestBuilder = mCameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
 
-            cameraDevice.createCaptureSession(targets, new CameraCaptureSession.StateCallback() {
-                @Override
-                public void onConfigured(@NonNull CameraCaptureSession session) {
-                    if (stopped || cameraDevice == null) {
-                        Log.d(TAG, "onConfigured: Camera already stopped, ignoring");
-                        try {
-                            session.close();
-                        } catch (Exception ignore) {}
-                        return;
-                    }
+            if (mInputMode == InputMode.OES) {
+                if (!ensureOesPreviewSurface()) {
+                    Log.e(TAG, "Cannot create OES capture session without preview surface");
+                    return;
+                }
+                targets.add(mPreviewSurface);
+                mPreviewRequestBuilder.addTarget(mPreviewSurface);
+            } else {
+                if (mImageReader == null) return;
+                Surface yuvSurface = mImageReader.getSurface();
+                targets.add(yuvSurface);
+                mPreviewRequestBuilder.addTarget(yuvSurface);
+            }
 
-                    captureSession = session;
-                    try {
-                        // Apply flash mode
-                        req.set(CaptureRequest.FLASH_MODE, flashMode);
+            mCameraDevice.createCaptureSession(
+                    targets, new CameraCaptureSession.StateCallback() {
+                        @Override
+                        public void onConfigured(
+                                @NonNull CameraCaptureSession cameraCaptureSession) {
+                            if (mCameraDevice == null || mClosingCamera) {
+                                cameraCaptureSession.close();
+                                return;
+                            }
 
-                        // Apply torch mode
-                        if (torchMode == CaptureRequest.FLASH_MODE_TORCH) {
-                            req.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
-                            req.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH);
-                        } else {
-                            req.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH);
-                        }
-
-                        try {
-                            req.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, new Range<>(15, 30));
-                        } catch (Exception ignored) {
-                        }
-                        try {
-                            req.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
-                        } catch (Exception ignored) {
-                        }
-                        session.setRepeatingRequest(req.build(), null, bgHandler);
-                        retryCount = 0;
-                    } catch (CameraAccessException e) {
-                        if (cameraDevice != null) {
+                            closeCaptureSessionQuietly();
+                            mCaptureSession = cameraCaptureSession;
                             try {
-                                CaptureRequest.Builder simpleReq = cameraDevice
-                                        .createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-                                simpleReq.addTarget(yuv);
-                                if (previewSurface != null)
-                                    simpleReq.addTarget(previewSurface);
-                                simpleReq.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO);
-                                session.setRepeatingRequest(simpleReq.build(), null, bgHandler);
-                            } catch (Exception e2) {
-                                scheduleRetry();
+                                // 🚀 SMART FPS: Get best supported FPS range for optimal performance
+                                Range<Integer> fpsRange = getBestFpsRange();
+                                Log.i(TAG, "📊 Using FPS range: " + fpsRange);
+                                mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fpsRange);
+                                
+                                // Set auto-exposure and auto-focus for stability
+                                mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
+                                int activeFlashMode = mTorchMode == CaptureRequest.FLASH_MODE_TORCH
+                                        ? CaptureRequest.FLASH_MODE_TORCH
+                                        : (mFlashEnabled && !isFrontCamera()
+                                                ? CaptureRequest.FLASH_MODE_TORCH
+                                                : mFlashMode);
+                                mPreviewRequestBuilder.set(CaptureRequest.FLASH_MODE, activeFlashMode);
+                                mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+                                
+                                CaptureRequest request = mPreviewRequestBuilder.build();
+                                mCaptureSession.setRepeatingRequest(
+                                        request, null, mBackgroundHandler);
+                                mIsCameraOpened = true;
+                                notifyCameraReady();
+                            } catch (CameraAccessException | IllegalStateException e) {
+                                Log.e(TAG, "Failed to set up capture request", e);
+                                closeCameraAfterFailure(cameraCaptureSession);
+                                notifyCameraError("Failed to start camera preview");
                             }
                         }
-                    }
-                }
 
-                @Override
-                public void onConfigureFailed(@NonNull CameraCaptureSession session) {
-                    scheduleRetry();
-                }
-            }, bgHandler);
-        } catch (IllegalStateException e) {
-            scheduleRetry();
+                        @Override
+                        public void onConfigureFailed(
+                                @NonNull CameraCaptureSession cameraCaptureSession) {
+                            Log.e(TAG, "Failed to configure capture session");
+                            closeCameraAfterFailure(cameraCaptureSession);
+                            notifyCameraError("Failed to configure capture session");
+                        }
+                    }, mBackgroundHandler);
         } catch (CameraAccessException e) {
-            scheduleRetry();
+            Log.e(TAG, "Failed to create capture session", e);
+            closeCameraAfterFailure(null);
+            notifyCameraError("Failed to create capture session");
         }
     }
 
     private void closeCamera() {
+        boolean lockAcquired = false;
+        boolean waitForDeviceClosed = false;
+        mClosingCamera = true;
         try {
-            cameraLock.acquire();
-        } catch (InterruptedException ignore) {
-        }
-        try {
-            if (captureSession != null) {
-                captureSession.close();
-                captureSession = null;
+            if (!mCameraOpenCloseLock.tryAcquire(CAMERA_OPEN_CLOSE_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                Log.w(TAG, "Timed out waiting to lock camera closing; skipping blocking close");
+                if (mImageReader != null) {
+                    mImageReader.close();
+                    mImageReader = null;
+                }
+                releaseOwnedPreviewSurface();
+                mIsCameraOpened = false;
+                mReuseBuffer = null;
+                mLastBufferSize = 0;
+                return;
             }
-            if (cameraDevice != null) {
-                cameraDevice.close();
-                cameraDevice = null;
+            lockAcquired = true;
+
+            if (mCaptureSession != null) {
+                try {
+                    mCaptureSession.stopRepeating();
+                    mCaptureSession.abortCaptures();
+                } catch (CameraAccessException | IllegalStateException e) {
+                    Log.d(TAG, "Capture session already stopping: " + e.getMessage());
+                }
+                mCaptureSession.close();
+                mCaptureSession = null;
             }
-            if (imageReader != null) {
-                imageReader.close();
-                imageReader = null;
+
+            if (mCameraDevice != null) {
+                mCameraClosedLock.drainPermits();
+                mCameraDevice.close();
+                mCameraDevice = null;
+                waitForDeviceClosed = true;
             }
-            previewSurface = null;
+
+            if (mImageReader != null) {
+                mImageReader.close();
+                mImageReader = null;
+            }
+            releaseOwnedPreviewSurface();
+
+            mIsCameraOpened = false;
+            
+            // 🚀 CLEANUP: Clear reuse buffer
+            mReuseBuffer = null;
+            mLastBufferSize = 0;
+            
+        } catch (InterruptedException e) {
+            Log.e(TAG, "Interrupted while trying to lock camera closing", e);
+            Thread.currentThread().interrupt();
         } finally {
-            cameraLock.release();
+            if (lockAcquired) {
+                mCameraOpenCloseLock.release();
+            }
+        }
+
+        if (waitForDeviceClosed) {
+            try {
+                if (!mCameraClosedLock.tryAcquire(CAMERA_DEVICE_CLOSE_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                    Log.w(TAG, "Timed out waiting for camera close callback");
+                }
+            } catch (InterruptedException e) {
+                Log.e(TAG, "Interrupted while waiting for camera close callback", e);
+                Thread.currentThread().interrupt();
+            }
+        }
+        mClosingCamera = false;
+    }
+
+    /**
+     * Optionally set a GL OES preview Surface (from SurfaceTexture). Call before startCamera().
+     */
+    public void setPreviewSurface(@Nullable android.view.Surface surface) {
+        releaseOwnedPreviewSurface();
+        this.mPreviewSurface = surface;
+        this.mOwnsPreviewSurface = false;
+        this.mPreviewSurfaceTexture = null;
+    }
+
+    public void setOesPreviewSurfaceTexture(@Nullable SurfaceTexture surfaceTexture) {
+        if (mPreviewSurfaceTexture == surfaceTexture && mPreviewSurface != null) {
+            return;
+        }
+        releaseOwnedPreviewSurface();
+        mPreviewSurfaceTexture = surfaceTexture;
+        if (surfaceTexture != null) {
+            mPreviewSurface = new Surface(surfaceTexture);
+            mOwnsPreviewSurface = true;
+            if (mPreviewSize != null) {
+                surfaceTexture.setDefaultBufferSize(
+                        mPreviewSize.getWidth(), mPreviewSize.getHeight());
+            }
         }
     }
 
-    private final ImageReader.OnImageAvailableListener onImage = new ImageReader.OnImageAvailableListener() {
-        @Override
-        public void onImageAvailable(ImageReader reader) {
-            Image image = null;
+    /**
+     * Reconfigure capture session with a new preview surface (safe to call at runtime).
+     */
+    public void reconfigurePreviewSurface(@Nullable android.view.Surface surface) {
+        releaseOwnedPreviewSurface();
+        this.mPreviewSurface = surface;
+        this.mOwnsPreviewSurface = false;
+        this.mPreviewSurfaceTexture = null;
+        if (isCameraOpened()) {
+            // Rebuild the capture session with the updated targets
+            createCaptureSession();
+        }
+    }
+
+    public void reconfigurePreviewSurfaceTexture(@Nullable SurfaceTexture surfaceTexture) {
+        setOesPreviewSurfaceTexture(surfaceTexture);
+        if (isCameraOpened()) {
+            createCaptureSession();
+        }
+    }
+
+    private boolean ensureOesPreviewSurface() {
+        if (mPreviewSurface == null && mPreviewSurfaceTexture != null) {
+            mPreviewSurface = new Surface(mPreviewSurfaceTexture);
+            mOwnsPreviewSurface = true;
+        }
+        if (mPreviewSurfaceTexture != null && mPreviewSize != null) {
+            mPreviewSurfaceTexture.setDefaultBufferSize(
+                    mPreviewSize.getWidth(), mPreviewSize.getHeight());
+        }
+        return mPreviewSurface != null;
+    }
+
+    private void releaseOwnedPreviewSurface() {
+        if (mOwnsPreviewSurface && mPreviewSurface != null) {
+            mPreviewSurface.release();
+        }
+        mPreviewSurface = null;
+        mOwnsPreviewSurface = false;
+    }
+
+    private void notifyCameraError(String reason) {
+        if (mCameraErrorCallback != null) {
+            mCameraErrorCallback.onCameraError(reason);
+        }
+    }
+
+    private void notifyCameraReady() {
+        if (mCameraReadyCallback != null) {
+            mCameraReadyCallback.onCameraReady();
+        }
+    }
+
+    private void closeCaptureSessionQuietly() {
+        if (mCaptureSession == null) {
+            return;
+        }
+        try {
+            mCaptureSession.close();
+        } catch (Throwable t) {
+            Log.d(TAG, "Capture session already closed: " + t.getMessage());
+        } finally {
+            mCaptureSession = null;
+        }
+    }
+
+    private void closeCameraAfterFailure(
+            @Nullable CameraCaptureSession failedSession) {
+        if (failedSession != null && failedSession != mCaptureSession) {
             try {
-                image = reader.acquireLatestImage();
-                if (image == null)
-                    return;
-                if (frameCallback == null) {
-                    image.close();
-                    return;
-                }
-                Image.Plane[] p = image.getPlanes();
-                frameCallback.onFrameAvailable(
-                        p[0].getBuffer(), p[1].getBuffer(), p[2].getBuffer(),
-                        image.getWidth(), image.getHeight(),
-                        p[0].getRowStride(), p[1].getRowStride(), p[2].getRowStride(),
-                        p[1].getPixelStride(), p[2].getPixelStride());
-            } catch (Exception e) {
-            } finally {
-                if (image != null)
-                    image.close();
+                failedSession.close();
+            } catch (Throwable ignore) {
             }
         }
-    };
+        closeCaptureSessionQuietly();
+        CameraDevice cameraDevice = mCameraDevice;
+        mCameraDevice = null;
+        if (cameraDevice != null) {
+            try {
+                cameraDevice.close();
+            } catch (Throwable ignore) {
+            }
+        }
+        mIsCameraOpened = false;
+    }
 
-    private void scheduleRetry() {
-        if (stopped || retryCount >= MAX_RETRIES || retryScheduled)
-            return;
-        retryCount++;
-        retryScheduled = true;
-        closeCamera();
-        if (bgHandler != null) {
-            retryRunnable = new Runnable() {
-                @Override
-                public void run() {
-                    retryScheduled = false;
-                    openCamera();
+    private final ImageReader.OnImageAvailableListener mOnImageAvailableListener =
+        new ImageReader.OnImageAvailableListener() {
+            @Override
+            public void onImageAvailable(ImageReader reader) {
+                Image image = null;
+                try {
+                    image = reader.acquireLatestImage();
+                    if (image == null) {
+                        return;
+                    }
+            
+                    // A callback must be registered
+                    if (mFrameCallback == null) {
+                        image.close();
+                        return;
+                    }
+            
+                    final Image.Plane[] planes = image.getPlanes();
+                    
+                    mFrameCallback.onFrameAvailable(
+                        planes[0].getBuffer(),
+                        planes[1].getBuffer(),
+                        planes[2].getBuffer(),
+                        image.getWidth(), image.getHeight(),
+                        planes[0].getRowStride(),
+                        planes[1].getRowStride(),
+                        planes[2].getRowStride(),
+                        planes[1].getPixelStride(), // Pass U pixel stride
+                        planes[2].getPixelStride()  // Pass V pixel stride
+                    );
+            
+                } catch (final Exception e) {
+                    Log.e(TAG, "onImageAvailable: ", e);
+                } finally {
+                    if (image != null) {
+                        image.close();
+                    }
                 }
-            };
-            bgHandler.postDelayed(retryRunnable, 200);
+            }
+            
+        };
+
+
+    public boolean isCameraOpened() {
+        return mIsCameraOpened && mCameraDevice != null && mCaptureSession != null;
+    }
+    
+    /**
+     * Check if camera is in a valid state - do NOT auto restart to avoid loops
+     */
+    public boolean isValidState() {
+        return isCameraOpened();
+    }
+
+    public boolean isCameraStarting() {
+        return mOpeningCamera
+                || (!mClosingCamera && mCameraDevice != null && mCaptureSession == null);
+    }
+
+    public Size getPreviewSize() {
+        return mPreviewSize;
+    }
+    
+    public int getPreviewWidth() {
+        return mPreviewSize != null ? mPreviewSize.getWidth() : 0;
+    }
+    
+    public int getPreviewHeight() {
+        return mPreviewSize != null ? mPreviewSize.getHeight() : 0;
+    }
+
+    public int getSensorOrientation() {
+        return mSensorOrientation;
+    }
+
+    public boolean isFrontCamera() {
+        return mCurrentCameraFacing == CameraCharacteristics.LENS_FACING_FRONT;
+    }
+    
+    // 🔧 DISABLED: Rotation buffer method disabled
+    // public byte[] getRotationBuffer() { return null; }
+    
+    // Camera controls
+    private boolean mFlashEnabled = false;
+    private int mFlashMode = CaptureRequest.FLASH_MODE_OFF;
+    private int mTorchMode = CaptureRequest.FLASH_MODE_OFF;
+    private CaptureRequest.Builder mPreviewRequestBuilder;
+
+    public void setFlashMode(int mode) {
+        mFlashMode = mode;
+        updateFlashMode();
+    }
+
+    public int getFlashMode() {
+        return mFlashMode;
+    }
+
+    public void setTorchMode(int mode) {
+        mTorchMode = mode;
+        updateFlashMode();
+    }
+
+    public int getTorchMode() {
+        return mTorchMode;
+    }
+    
+    /**
+     * Set flash enabled/disabled (only works for back camera)
+     */
+    public void setFlashEnabled(boolean enabled) {
+        mFlashEnabled = enabled;
+        updateFlashMode();
+    }
+    
+    /**
+     * Update flash mode in capture request
+     */
+    private void updateFlashMode() {
+        if (mPreviewRequestBuilder != null && mCaptureSession != null) {
+            try {
+                int activeFlashMode = mTorchMode == CaptureRequest.FLASH_MODE_TORCH
+                        ? CaptureRequest.FLASH_MODE_TORCH
+                        : (mFlashEnabled && !isFrontCamera()
+                                ? CaptureRequest.FLASH_MODE_TORCH
+                                : mFlashMode);
+                mPreviewRequestBuilder.set(CaptureRequest.FLASH_MODE, activeFlashMode);
+                mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
+                mCaptureSession.setRepeatingRequest(mPreviewRequestBuilder.build(), null, mBackgroundHandler);
+            } catch (CameraAccessException | IllegalStateException e) {
+                Log.e(TAG, "Failed to update flash mode", e);
+            }
+        }
+    }
+    
+    /**
+     * Switch camera (basic implementation - requires restart)
+     * Note: This is a simple implementation that just changes the static CAMERA_FACING
+     */
+    public void switchCamera() {
+        // For a full implementation, we would need to restructure the class
+        // For now, we'll just log that camera switching was requested
+        Log.w(TAG, "Camera switching requested but requires app restart for full implementation");
+    }
+    
+    /**
+     * 📊 SMART FPS SELECTION: Get the best FPS range supported by device
+     * Priority: 30 FPS > 25 FPS > highest available
+     */
+    private Range<Integer> getBestFpsRange() {
+        if (mCameraCharacteristics == null) {
+            Log.w(TAG, "⚠️ Camera characteristics not available, using default 15-30 FPS");
+            return new Range<>(15, 30);
+        }
+        
+        try {
+            // Get all supported FPS ranges
+            Range<Integer>[] fpsRanges = mCameraCharacteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+            if (fpsRanges == null || fpsRanges.length == 0) {
+                Log.w(TAG, "⚠️ No FPS ranges available, using default");
+                return new Range<>(15, 30);
+            }
+            
+            // Log all available FPS ranges for debugging
+            Log.i(TAG, "📊 Available FPS ranges:");
+            for (Range<Integer> range : fpsRanges) {
+                Log.i(TAG, "   - " + range.getLower() + " to " + range.getUpper() + " FPS");
+            }
+            
+            // Priority 1: Try to find 30 FPS fixed
+            for (Range<Integer> range : fpsRanges) {
+                if (range.getLower() >= 30 && range.getUpper() >= 30) {
+                    Log.i(TAG, "✅ Selected: 30 FPS fixed range");
+                    return new Range<>(30, 30);
+                }
+            }
+            
+            // Priority 2: Try to find range that includes 30 FPS
+            for (Range<Integer> range : fpsRanges) {
+                if (range.getLower() <= 30 && range.getUpper() >= 30) {
+                    Log.i(TAG, "✅ Selected: Variable range with 30 FPS max");
+                    return range;
+                }
+            }
+            
+            // Priority 3: Find highest available FPS
+            Range<Integer> bestRange = fpsRanges[0];
+            for (Range<Integer> range : fpsRanges) {
+                if (range.getUpper() > bestRange.getUpper()) {
+                    bestRange = range;
+                }
+            }
+            
+            Log.i(TAG, "✅ Selected: Best available range " + bestRange);
+            return bestRange;
+            
+        } catch (Exception e) {
+            Log.e(TAG, "❌ Error getting FPS ranges: " + e.getMessage());
+            return new Range<>(15, 30);
         }
     }
 }

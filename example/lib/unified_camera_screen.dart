@@ -1,12 +1,10 @@
 // ignore_for_file: avoid_print, use_build_context_synchronously
 import 'dart:convert' show json;
-import 'dart:developer';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:nosmai_camera_sdk/nosmai_camera_sdk.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'dart:async';
 
 /// Unified camera screen that demonstrates comprehensive Nosmai SDK functionality
 ///
@@ -29,10 +27,7 @@ class UnifiedCameraScreen extends StatefulWidget {
 }
 
 class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
-    with
-        TickerProviderStateMixin,
-        NosmaiCameraLifecycleMixin,
-        WidgetsBindingObserver {
+    with TickerProviderStateMixin {
   // SDK instance
   final NosmaiFlutter _nosmai = NosmaiFlutter.instance;
 
@@ -42,8 +37,10 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
 
   // Filter state
   bool _isCloudFiltersLoading = false;
+  bool _isDebugFiltersLoading = false;
   int _selectedCategoryIndex = 0;
   FilterItem? _activeFilter;
+  List<NosmaiFilter> _debugFilters = [];
 
   // Filter categories with pre-defined filters
   late final List<FilterCategory> _categories;
@@ -56,45 +53,9 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _initializeCategories();
     _setupAnimationControllers();
-    _configureCameraForFirstUse();
     // _loadFiltersInBackground();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _ensureCameraReady();
-  }
-
-  /// Ensure camera is ready when returning to screen
-  Future<void> _ensureCameraReady() async {
-    try {
-      // Small delay to ensure previous cleanup completed
-      await Future.delayed(const Duration(milliseconds: 100));
-      // Reinitialize preview for proper navigation recovery
-      await _nosmai.reinitializePreview();
-      // Start processing to ensure camera is ready
-      if (!_nosmai.isProcessing) {
-        await _nosmai.startProcessing();
-      }
-    } catch (e) {
-      debugPrint('Error ensuring camera ready: $e');
-    }
-  }
-
-  /// Configure camera when user first opens camera screen
-  Future<void> _configureCameraForFirstUse() async {
-    try {
-      // Configure camera for front-facing position (typical for beauty filters)
-      await _nosmai.configureCamera(position: NosmaiCameraPosition.front);
-      // Start processing for immediate camera availability
-      await _nosmai.startProcessing();
-    } catch (e) {
-      debugPrint('Error configuring camera: $e');
-    }
   }
 
   /// Initialize filter categories with default values
@@ -330,6 +291,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
   ///
   /// This method loads both effect and cloud filters asynchronously to avoid
   /// blocking the camera interface during startup.
+  // ignore: unused_element
   Future<void> _loadFiltersInBackground() async {
     // Load effect filters in background
     Future.microtask(() async {
@@ -340,6 +302,96 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
     Future.microtask(() async {
       await _loadCloudFilters();
     });
+  }
+
+  Future<List<NosmaiFilter>> _loadDebugFilters() async {
+    if (_debugFilters.isNotEmpty) return _debugFilters;
+
+    setState(() {
+      _isDebugFiltersLoading = true;
+    });
+
+    try {
+      final filters = await _nosmai.getDebugFilters();
+      if (mounted) {
+        setState(() {
+          _debugFilters = filters;
+        });
+      }
+      return filters;
+    } catch (e) {
+      debugPrint('Error loading debug filters: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to load filters: $e'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+      return const [];
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isDebugFiltersLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _openAllFiltersSheet() async {
+    final filters = await _loadDebugFilters();
+    if (!mounted) return;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF151515),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) => _buildAllFiltersSheet(filters),
+    );
+  }
+
+  Future<void> _applyDebugFilter(NosmaiFilter filter) async {
+    if (filter.path.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${filter.displayName} path is empty'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    Navigator.pop(context);
+
+    final item = FilterItem(
+      id: filter.path,
+      name: filter.displayName,
+      type: FilterType.effect,
+      path: filter.path,
+    );
+
+    setState(() {
+      _activeFilter = item;
+    });
+
+    try {
+      await _nosmai.applyFilter(filter.path);
+    } catch (e) {
+      debugPrint('Error applying debug filter: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to apply ${filter.displayName}: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
 
   void _toggleFilterPanel() {
@@ -691,7 +743,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
               height: 4,
               margin: const EdgeInsets.only(bottom: 20),
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.3),
+                color: Colors.white.withAlpha(77),
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -718,7 +770,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.white,
                       side: BorderSide(
-                        color: Colors.white.withOpacity(0.3),
+                        color: Colors.white.withAlpha(77),
                       ),
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
@@ -806,7 +858,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
               height: 4,
               margin: const EdgeInsets.only(bottom: 20),
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.3),
+                color: Colors.white.withAlpha(77),
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -1070,14 +1122,6 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      floatingActionButton: FloatingActionButton(
-        onPressed: () async {
-          // await testFlash();
-          // await testFilter();
-          await testCamera();
-        },
-        child: const Icon(Icons.flash_on),
-      ),
       body: Stack(
         children: [
           const Positioned.fill(
@@ -1095,7 +1139,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Colors.black.withOpacity(0.7),
+                    Colors.black.withAlpha(179),
                     Colors.transparent,
                   ],
                 ),
@@ -1113,7 +1157,6 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                       _buildIconButton(
                         icon: Icons.arrow_back_ios_rounded,
                         onTap: () async {
-                          await cleanupBeforeNavigation();
                           if (mounted) {
                             Navigator.pop(context);
                           }
@@ -1130,7 +1173,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                                 vertical: 6,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.2),
+                                color: Colors.white.withAlpha(51),
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               child: Text(
@@ -1205,6 +1248,22 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
               ),
             ),
 
+          Positioned(
+            left: 20,
+            top: MediaQuery.of(context).size.height * 0.43,
+            child: Tooltip(
+              message: 'All filters',
+              child: _buildActionButton(
+                icon: _isDebugFiltersLoading
+                    ? Icons.hourglass_empty_rounded
+                    : Icons.folder_special_rounded,
+                onTap: _isDebugFiltersLoading ? () {} : _openAllFiltersSheet,
+                isActive: _debugFilters.isNotEmpty,
+                size: 20,
+              ),
+            ),
+          ),
+
           // Bottom Controls
           Positioned(
             bottom: 0,
@@ -1220,8 +1279,8 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                       begin: Alignment.bottomCenter,
                       end: Alignment.topCenter,
                       colors: [
-                        Colors.black.withOpacity(0.9),
-                        Colors.black.withOpacity(0.6),
+                        Colors.black.withAlpha(230),
+                        Colors.black.withAlpha(153),
                         Colors.transparent,
                       ],
                     ),
@@ -1278,9 +1337,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                                             shape: BoxShape.circle,
                                             color: _isRecording
                                                 ? Colors.red
-                                                : Colors.white.withOpacity(
-                                                    0.3,
-                                                  ),
+                                                : Colors.white.withAlpha(77),
                                           ),
                                           child: Icon(
                                             _isRecording
@@ -1381,7 +1438,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
               child: Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.7),
+                  color: Colors.black.withAlpha(179),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: const Row(
@@ -1421,12 +1478,12 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
         width: 40,
         height: 40,
         decoration: BoxDecoration(
-          color: Colors.white.withOpacity(isDisabled ? 0.1 : 0.2),
+          color: Colors.white.withAlpha(isDisabled ? 26 : 51),
           shape: BoxShape.circle,
         ),
         child: Icon(
           icon,
-          color: Colors.white.withOpacity(isDisabled ? 0.5 : 1.0),
+          color: isDisabled ? Colors.white.withAlpha(128) : Colors.white,
           size: size,
         ),
       ),
@@ -1445,9 +1502,8 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-          color: isActive
-              ? const Color(0xFF6C5CE7)
-              : Colors.white.withOpacity(0.2),
+          color:
+              isActive ? const Color(0xFF6C5CE7) : Colors.white.withAlpha(51),
           shape: BoxShape.circle,
         ),
         child: Icon(icon, color: Colors.white, size: size),
@@ -1473,7 +1529,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
             height: 4,
             margin: const EdgeInsets.only(top: 12, bottom: 12),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.3),
+              color: Colors.white.withAlpha(77),
               borderRadius: BorderRadius.circular(2),
             ),
           ),
@@ -1500,7 +1556,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                     decoration: BoxDecoration(
                       color: isSelected
                           ? const Color(0xFF6C5CE7)
-                          : Colors.white.withOpacity(0.1),
+                          : Colors.white.withAlpha(26),
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Row(
@@ -1533,6 +1589,162 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
     );
   }
 
+  Widget _buildAllFiltersSheet(List<NosmaiFilter> filters) {
+    final height = MediaQuery.of(context).size.height * 0.58;
+
+    return SafeArea(
+      child: SizedBox(
+        height: height,
+        child: Column(
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              margin: const EdgeInsets.only(top: 12, bottom: 12),
+              decoration: BoxDecoration(
+                color: Colors.white.withAlpha(77),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.folder_special_rounded,
+                    color: Colors.white,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'All Debug Filters',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${filters.length}',
+                    style: TextStyle(
+                      color: Colors.white.withAlpha(153),
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Expanded(
+              child: filters.isEmpty
+                  ? Center(
+                      child: Text(
+                        'No .nosmai filters found',
+                        style: TextStyle(
+                          color: Colors.white.withAlpha(153),
+                          fontSize: 14,
+                        ),
+                      ),
+                    )
+                  : GridView.builder(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 3,
+                        mainAxisSpacing: 12,
+                        crossAxisSpacing: 12,
+                        childAspectRatio: 0.88,
+                      ),
+                      itemCount: filters.length,
+                      itemBuilder: (context, index) {
+                        final filter = filters[index];
+                        final isActive = _activeFilter?.id == filter.path;
+                        return GestureDetector(
+                          onTap: () => _applyDebugFilter(filter),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: isActive
+                                  ? const Color(0xFF6C5CE7).withAlpha(179)
+                                  : Colors.white.withAlpha(18),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: isActive
+                                    ? const Color(0xFF6C5CE7)
+                                    : Colors.white.withAlpha(38),
+                              ),
+                            ),
+                            padding: const EdgeInsets.all(10),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  _iconForFilter(filter),
+                                  color: Colors.white,
+                                  size: 24,
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  filter.displayName,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  _labelForFilter(filter),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white.withAlpha(153),
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  IconData _iconForFilter(NosmaiFilter filter) {
+    switch (filter.sourceType) {
+      case NosmaiFilterSourceType.filter:
+        return Icons.palette_rounded;
+      case NosmaiFilterSourceType.background:
+        return Icons.image_rounded;
+      case NosmaiFilterSourceType.beautyEffect:
+        return Icons.face_retouching_natural;
+      case NosmaiFilterSourceType.effect:
+        return Icons.auto_awesome;
+    }
+  }
+
+  String _labelForFilter(NosmaiFilter filter) {
+    switch (filter.sourceType) {
+      case NosmaiFilterSourceType.filter:
+        return 'filter';
+      case NosmaiFilterSourceType.background:
+        return 'background';
+      case NosmaiFilterSourceType.beautyEffect:
+        return 'beauty';
+      case NosmaiFilterSourceType.effect:
+        return 'effect';
+    }
+  }
+
   /// Since cloud filters now load automatically, the button is no longer needed.
   Widget _buildFilterContent() {
     final category = _categories[_selectedCategoryIndex];
@@ -1548,7 +1760,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
       return Center(
         child: Text(
           'No filters available',
-          style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 14),
+          style: TextStyle(color: Colors.white.withAlpha(128), fontSize: 14),
         ),
       );
     }
@@ -1579,11 +1791,11 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                         shape: BoxShape.circle,
                         color: isActive
                             ? const Color(0xFF6C5CE7)
-                            : Colors.white.withOpacity(0.1),
+                            : Colors.white.withAlpha(26),
                         border: Border.all(
                           color: isActive
                               ? const Color(0xFF6C5CE7)
-                              : Colors.white.withOpacity(0.2),
+                              : Colors.white.withAlpha(51),
                           width: 2,
                         ),
                       ),
@@ -1599,7 +1811,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                       child: Text(
                         filter.name,
                         style: TextStyle(
-                          color: Colors.white.withOpacity(0.8),
+                          color: Colors.white.withAlpha(204),
                           fontSize: 10,
                         ),
                         maxLines: 1,
@@ -1648,7 +1860,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                       ? filter.value.toStringAsFixed(0)
                       : filter.value.toStringAsFixed(filter.max > 10 ? 0 : 2),
                   style: TextStyle(
-                    color: Colors.white.withOpacity(0.6),
+                    color: Colors.white.withAlpha(153),
                     fontSize: 10,
                   ),
                 ),
@@ -1656,9 +1868,9 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                 SliderTheme(
                   data: SliderTheme.of(context).copyWith(
                     activeTrackColor: const Color(0xFF6C5CE7),
-                    inactiveTrackColor: Colors.white.withOpacity(0.2),
+                    inactiveTrackColor: Colors.white.withAlpha(51),
                     thumbColor: const Color(0xFF6C5CE7),
-                    overlayColor: const Color(0xFF6C5CE7).withOpacity(0.3),
+                    overlayColor: const Color(0xFF6C5CE7).withAlpha(77),
                     thumbShape: const RoundSliderThumbShape(
                       enabledThumbRadius: 6,
                     ),
@@ -1685,40 +1897,10 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    super.didChangeAppLifecycleState(state);
-    switch (state) {
-      case AppLifecycleState.resumed:
-        _ensureCameraReady();
-        break;
-      case AppLifecycleState.paused:
-        _pauseCamera();
-        break;
-      default:
-        break;
-    }
-  }
-
-  @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _recordButtonController.dispose();
     _filterPanelController.dispose();
-    // Stop camera when leaving screen
-    _pauseCamera();
     super.dispose();
-  }
-
-  /// Pause camera when leaving screen
-  Future<void> _pauseCamera() async {
-    try {
-      // Just stop processing, don't dispose anything
-      if (_nosmai.isProcessing) {
-        await _nosmai.stopProcessing();
-      }
-    } catch (e) {
-      debugPrint('Error pausing camera: $e');
-    }
   }
 }
 

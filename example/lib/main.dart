@@ -132,13 +132,13 @@ class _HomePageState extends State<HomePage> {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: LinearGradient(
-          colors: [_primaryColor, _primaryColor.withOpacity(0.6)],
+          colors: [_primaryColor, _primaryColor.withAlpha(153)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         boxShadow: [
           BoxShadow(
-            color: _primaryColor.withOpacity(0.3),
+            color: _primaryColor.withAlpha(77),
             blurRadius: 30,
             spreadRadius: 5,
           ),
@@ -176,7 +176,7 @@ class _HomePageState extends State<HomePage> {
           'Professional filters & effects',
           style: TextStyle(
             fontSize: isSmallScreen ? 14 : 16,
-            color: Colors.white.withOpacity(0.6),
+            color: Colors.white.withAlpha(153),
             letterSpacing: 0.5,
           ),
         ),
@@ -204,14 +204,14 @@ class _HomePageState extends State<HomePage> {
             height: isSmallScreen ? 48 : 56,
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: [_primaryColor, _primaryColor.withOpacity(0.8)],
+                colors: [_primaryColor, _primaryColor.withAlpha(204)],
                 begin: Alignment.centerLeft,
                 end: Alignment.centerRight,
               ),
               borderRadius: BorderRadius.circular(30),
               boxShadow: [
                 BoxShadow(
-                  color: _primaryColor.withOpacity(0.4),
+                  color: _primaryColor.withAlpha(102),
                   blurRadius: 20,
                   offset: const Offset(0, 10),
                 ),
@@ -265,7 +265,7 @@ class _HomePageState extends State<HomePage> {
 
       if (!NosmaiFlutter.instance.isInitialized) {
         await NosmaiFlutter.initialize(
-          'API-KEY',
+          'NOSMAI-941603cfbc98844ebfa3d970778dd92e6e2df8879aacc0be',
         );
       }
 
@@ -357,7 +357,7 @@ class _HomePageState extends State<HomePage> {
   Widget _buildVersionInfo() {
     return Text(
       'Version 1.0.0',
-      style: TextStyle(fontSize: 12, color: Colors.white.withOpacity(0.3)),
+      style: TextStyle(fontSize: 12, color: Colors.white.withAlpha(77)),
     );
   }
 
@@ -376,9 +376,9 @@ class _HomePageState extends State<HomePage> {
   }) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.05),
+        color: Colors.white.withAlpha(13),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withOpacity(0.1), width: 1),
+        border: Border.all(color: Colors.white.withAlpha(26), width: 1),
       ),
       alignment: Alignment.center,
       child: Padding(
@@ -394,7 +394,7 @@ class _HomePageState extends State<HomePage> {
               width: isVerySmallScreen ? 24 : (isSmallScreen ? 28 : 36),
               height: isVerySmallScreen ? 24 : (isSmallScreen ? 28 : 36),
               decoration: BoxDecoration(
-                color: color.withOpacity(0.2),
+                color: color.withAlpha(51),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Icon(

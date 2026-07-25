@@ -176,8 +176,7 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
             }
             NosmaiFlutter.dispatchNativeLicenseStatus(status);
           }
-        } catch (_) {
-        }
+        } catch (_) {}
         break;
     }
   }
@@ -365,8 +364,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         arguments['limit'] = limit;
       }
 
-      final result = await methodChannel
-          .invokeMethod<Map<dynamic, dynamic>>('getCloudFilters', arguments);
+      final result = await methodChannel.invokeMethod<Map<dynamic, dynamic>>(
+          'getCloudFilters', arguments);
 
       if (result == null) {
         return {'filters': [], 'pagination': null};
@@ -409,7 +408,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   @override
   Future<bool> removeCloudFilter(String filterId) async {
     try {
-      final result = await methodChannel.invokeMethod<bool>('removeCloudFilter', {
+      final result =
+          await methodChannel.invokeMethod<bool>('removeCloudFilter', {
         'filterId': filterId,
       });
       return result ?? false;
@@ -432,9 +432,43 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   }
 
   @override
+  Future<Map<String, List<dynamic>>> getAllLocalFilters(
+      {bool forceRefresh = false}) async {
+    try {
+      final result = await methodChannel.invokeMethod<Map<dynamic, dynamic>>(
+        'getAllLocalFilters',
+        {'forceRefresh': forceRefresh},
+      );
+      if (result == null) return {};
+      return result.map(
+        (key, value) => MapEntry(
+          key.toString(),
+          value is List ? List<dynamic>.from(value) : <dynamic>[],
+        ),
+      );
+    } catch (e) {
+      return {};
+    }
+  }
+
+  @override
+  Future<List<dynamic>> getDebugFilters({NosmaiLocalFilterType? type}) async {
+    try {
+      final result = await methodChannel.invokeMethod<List<dynamic>>(
+        'getDebugFilters',
+        {'filterType': type?.value},
+      );
+      return result ?? [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  @override
   Future<List<dynamic>> getLocalEffects() async {
     try {
-      final result = await methodChannel.invokeMethod<List<dynamic>>('getLocalEffects');
+      final result =
+          await methodChannel.invokeMethod<List<dynamic>>('getLocalEffects');
       return result ?? [];
     } catch (e) {
       return [];
@@ -444,7 +478,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   @override
   Future<List<dynamic>> getLocalBackgrounds() async {
     try {
-      final result = await methodChannel.invokeMethod<List<dynamic>>('getLocalBackgrounds');
+      final result = await methodChannel
+          .invokeMethod<List<dynamic>>('getLocalBackgrounds');
       return result ?? [];
     } catch (e) {
       return [];
@@ -454,7 +489,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   @override
   Future<List<dynamic>> getLocalBeautyEffects() async {
     try {
-      final result = await methodChannel.invokeMethod<List<dynamic>>('getLocalBeautyEffects');
+      final result = await methodChannel
+          .invokeMethod<List<dynamic>>('getLocalBeautyEffects');
       return result ?? [];
     } catch (e) {
       return [];
@@ -584,7 +620,7 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       rethrow;
     }
   }
-  
+
   @override
   Future<void> reinitializePreview() async {
     try {
@@ -842,8 +878,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   @override
   Future<List<dynamic>> getEffectParameters() async {
     try {
-      final result =
-          await methodChannel.invokeMethod<List<dynamic>>('getEffectParameters');
+      final result = await methodChannel
+          .invokeMethod<List<dynamic>>('getEffectParameters');
       return result ?? [];
     } catch (e) {
       return [];
@@ -881,8 +917,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   Future<bool> setEffectParameterString(
       String parameterName, String value) async {
     try {
-      final result = await methodChannel
-          .invokeMethod<bool>('setEffectParameterString', {
+      final result =
+          await methodChannel.invokeMethod<bool>('setEffectParameterString', {
         'parameterName': parameterName,
         'value': value,
       });
@@ -910,7 +946,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   Future<bool> setRenderSurface(int textureId,
       {required double width, required double height}) async {
     try {
-      final result = await methodChannel.invokeMethod<bool>('setRenderSurface', {
+      final result =
+          await methodChannel.invokeMethod<bool>('setRenderSurface', {
         'textureId': textureId,
         'width': width,
         'height': height,
@@ -946,8 +983,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   Future<bool> setBackgroundSegmentation(
       NosmaiBackgroundSegmentationConfig config) async {
     try {
-      final result = await methodChannel
-          .invokeMethod<bool>('setBackgroundSegmentation', config.toMap());
+      final result = await methodChannel.invokeMethod<bool>(
+          'setBackgroundSegmentation', config.toMap());
       return result ?? false;
     } catch (e) {
       return false;

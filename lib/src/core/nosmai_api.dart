@@ -1,10 +1,11 @@
 /// Nosmai Flutter Plugin Core API
 ///
 /// This file contains the main NosmaiFlutter class and core API methods.
+library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui' show Color;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../types/enums.dart';
@@ -50,11 +51,6 @@ class NosmaiFlutter {
   /// List of active async operations to cancel on dispose
   final List<Future> _activeOperations = [];
 
-  /// Filter cache with TTL management
-  static List<NosmaiFilter>? _cachedFilters;
-  static DateTime? _lastCacheTime;
-  static const Duration _defaultCacheValidityDuration = Duration(minutes: 5);
-
   /// Last pagination info from cloud filters request
   static NosmaiPaginationInfo? _lastPaginationInfo;
 
@@ -83,7 +79,8 @@ class NosmaiFlutter {
 
   /// Stream of license status events
   Stream<NosmaiLicenseStatus> get onLicenseStatusChanged {
-    _licenseStatusController ??= StreamController<NosmaiLicenseStatus>.broadcast();
+    _licenseStatusController ??=
+        StreamController<NosmaiLicenseStatus>.broadcast();
     return _licenseStatusController!.stream;
   }
 
@@ -109,7 +106,8 @@ class NosmaiFlutter {
 
   static void dispatchNativeLicenseStatus(NosmaiLicenseStatus status) {
     final inst = NosmaiFlutter.instance;
-    inst._licenseStatusController ??= StreamController<NosmaiLicenseStatus>.broadcast();
+    inst._licenseStatusController ??=
+        StreamController<NosmaiLicenseStatus>.broadcast();
     inst._licenseStatusController!.add(status);
   }
 
@@ -136,30 +134,7 @@ class NosmaiFlutter {
   static Future<bool> initialize(String licenseKey) async {
     final instance = NosmaiFlutter.instance;
 
-    // Print deprecation notice and filter structure update information
-    print('');
-    print('╔════════════════════════════════════════════════════════════════════════╗');
-    print('║                   🎬 Nosmai SDK Initialization                        ║');
-    print('╠════════════════════════════════════════════════════════════════════════╣');
-    print('║                                                                        ║');
-    print('║  ⚠️  IMPORTANT NOTICE - Filter Structure Updated                      ║');
-    print('║                                                                        ║');
-    print('║  📢 The old "assets/filters/" structure has been DEPRECATED           ║');
-    print('║                                                                        ║');
-    print('║  ✅ New filter structure:                                             ║');
-    print('║     assets/nosmai_filters/{filter_name}/                              ║');
-    print('║       ├── {filter_name}_manifest.json                                 ║');
-    print('║       ├── {filter_name}_preview.png                                   ║');
-    print('║       └── {filter_name}.nosmai                                        ║');
-    print('║                                                                        ║');
-    print('║  🌐 Download new filters from Nosmai Official Assets Store:           ║');
-    print('║     👉 https://effects.nosmai.com/assets-store/filters                ║');
-    print('║                                                                        ║');
-    print('║  📖 Please update your project filters to the new format              ║');
-    print('║     for optimal performance and compatibility.                        ║');
-    print('║                                                                        ║');
-    print('╚════════════════════════════════════════════════════════════════════════╝');
-    print('');
+    _debugPrintInitializationNotice();
 
     // Reset instance state if needed
     if (instance._isDisposed) {
@@ -416,11 +391,6 @@ class NosmaiFlutter {
       final result =
           await NosmaiFlutterPlatform.instance.downloadCloudFilter(filterId);
 
-      if (result['success'] == true) {
-        _cachedFilters = null;
-        _lastCacheTime = null;
-      }
-
       return result;
     } on PlatformException catch (e) {
       throw NosmaiError.filter(
@@ -460,7 +430,8 @@ class NosmaiFlutter {
   /// Get list of local .nosmai filters
   ///
   /// [forceRefresh] - If true, clears the cache and reloads filters from disk
-  Future<List<NosmaiFilter>> getLocalFilters({bool forceRefresh = false}) async {
+  Future<List<NosmaiFilter>> getLocalFilters(
+      {bool forceRefresh = false}) async {
     _checkInitialized();
     try {
       final List<dynamic> filters =
@@ -486,6 +457,60 @@ class NosmaiFlutter {
       throw NosmaiError.filter(
         type: _parseErrorType(e.code),
         message: e.message ?? 'Failed to get local filters',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Get all local .nosmai filters grouped by filterType.
+  ///
+  /// Keys are usually `filter`, `effect`, `background`, and `beauty_effect`.
+  Future<Map<String, List<NosmaiFilter>>> getAllLocalFilters(
+      {bool forceRefresh = false}) async {
+    _checkInitialized();
+    try {
+      final grouped = await NosmaiFlutterPlatform.instance.getAllLocalFilters(
+        forceRefresh: forceRefresh,
+      );
+
+      return grouped.map(
+        (type, filters) => MapEntry(
+          type,
+          filters
+              .map((filter) =>
+                  NosmaiFilter.fromMap(Map<String, dynamic>.from(filter)))
+              .toList(),
+        ),
+      );
+    } on PlatformException catch (e) {
+      throw NosmaiError.filter(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to get all local filters',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
+  /// Development-only discovery for bundled debug .nosmai filters.
+  ///
+  /// Pass `type: null` to receive all debug filters. Production apps should use
+  /// [getLocalFilters], [getLocalEffects], [getLocalBackgrounds],
+  /// [getLocalBeautyEffects], or [getAllLocalFilters].
+  Future<List<NosmaiFilter>> getDebugFilters({
+    NosmaiLocalFilterType? type,
+  }) async {
+    _checkInitialized();
+    try {
+      final List<dynamic> filters =
+          await NosmaiFlutterPlatform.instance.getDebugFilters(type: type);
+      return filters
+          .map((filter) =>
+              NosmaiFilter.fromMap(Map<String, dynamic>.from(filter)))
+          .toList();
+    } on PlatformException catch (e) {
+      throw NosmaiError.filter(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to get debug filters',
         details: e.details?.toString(),
       );
     }
@@ -635,29 +660,11 @@ class NosmaiFlutter {
 
   /// Clear filter cache (both Flutter memory and native cache)
   Future<void> clearCache() async {
-    // Clear Flutter memory cache
-    _cachedFilters = null;
-    _lastCacheTime = null;
-
-    // Clear native iOS cache
     try {
       await NosmaiFlutterPlatform.instance.clearFilterCache();
     } catch (e) {
-      // Native cache clear failed, but Flutter cache is cleared
+      // Native cache clear failed.
     }
-  }
-
-  /// Check if the filter cache is still valid
-  static bool _isCacheValid(Duration validityDuration) {
-    return _cachedFilters != null &&
-        _lastCacheTime != null &&
-        DateTime.now().difference(_lastCacheTime!) < validityDuration;
-  }
-
-  /// Update the filter cache with new data
-  static void _updateFilterCache(List<NosmaiFilter> filters) {
-    _cachedFilters = filters;
-    _lastCacheTime = DateTime.now();
   }
 
   /// Switch camera position
@@ -1742,9 +1749,9 @@ class NosmaiFlutter {
     _checkInitialized();
     try {
       return await NosmaiFlutterPlatform.instance.setEyeColor(
-        r: color.red / 255.0,
-        g: color.green / 255.0,
-        b: color.blue / 255.0,
+        r: color.r,
+        g: color.g,
+        b: color.b,
         intensity: intensity.clamp(0.0, 1.0),
       );
     } on PlatformException catch (e) {
@@ -2120,33 +2127,7 @@ class NosmaiFlutter {
     try {
       final hasOldFilters = await _hasOldFilterStructure();
       if (hasOldFilters) {
-        print('');
-        print('╔════════════════════════════════════════════════════════════════════════╗');
-        print('║                    ⚠️  OLD FILTER STRUCTURE DETECTED                   ║');
-        print('╠════════════════════════════════════════════════════════════════════════╣');
-        print('║                                                                        ║');
-        print('║  🚨 CRITICAL: Old filters found in "assets/filters/" directory!       ║');
-        print('║                                                                        ║');
-        print('║  ❌ The "assets/filters/" structure is now DEPRECATED and will not    ║');
-        print('║     work with the current version of Nosmai SDK.                      ║');
-        print('║                                                                        ║');
-        print('║  📢 ACTION REQUIRED:                                                   ║');
-        print('║     1. Remove all filters from "assets/filters/" directory            ║');
-        print('║     2. Download new filters from Nosmai Official Assets Store         ║');
-        print('║     3. Place them in the new structure:                               ║');
-        print('║        assets/nosmai_filters/{filter_name}/                           ║');
-        print('║          ├── {filter_name}_manifest.json                              ║');
-        print('║          ├── {filter_name}_preview.png                                ║');
-        print('║          └── {filter_name}.nosmai                                     ║');
-        print('║                                                                        ║');
-        print('║  🌐 Download new filters here:                                        ║');
-        print('║     👉 https://effects.nosmai.com/assets-store/filters                ║');
-        print('║                                                                        ║');
-        print('║  ℹ️  Your app will not load any filters until you update to the      ║');
-        print('║     new structure.                                                    ║');
-        print('║                                                                        ║');
-        print('╚════════════════════════════════════════════════════════════════════════╝');
-        print('');
+        _debugPrintOldFilterStructureWarning();
       }
     } catch (e) {
       // Silently ignore errors in checking old structure
@@ -2158,9 +2139,8 @@ class NosmaiFlutter {
     try {
       final manifestContent =
           await PlatformAssetBundle().loadString('AssetManifest.json');
-      final Map<String, dynamic> manifestMap =
-          Map<String, dynamic>.from(
-              const JsonCodec().decode(manifestContent) as Map);
+      final Map<String, dynamic> manifestMap = Map<String, dynamic>.from(
+          const JsonCodec().decode(manifestContent) as Map);
 
       // Check if any asset starts with 'assets/filters/' and ends with '.nosmai'
       final hasOldFilters = manifestMap.keys.any((String key) =>
@@ -2170,6 +2150,64 @@ class NosmaiFlutter {
     } catch (e) {
       return false;
     }
+  }
+
+  static void _debugPrintInitializationNotice() {
+    if (kReleaseMode) return;
+    debugPrint('''
+╔════════════════════════════════════════════════════════════════════════╗
+║                   🎬 Nosmai SDK Initialization                        ║
+╠════════════════════════════════════════════════════════════════════════╣
+║                                                                        ║
+║  ⚠️  IMPORTANT NOTICE - Filter Structure Updated                      ║
+║                                                                        ║
+║  📢 The old "assets/filters/" structure has been DEPRECATED           ║
+║                                                                        ║
+║  ✅ New filter structure:                                             ║
+║     assets/nosmai_filters/{filter_name}/                              ║
+║       ├── {filter_name}_manifest.json                                 ║
+║       ├── {filter_name}_preview.png                                   ║
+║       └── {filter_name}.nosmai                                        ║
+║                                                                        ║
+║  🌐 Download new filters from Nosmai Official Assets Store:           ║
+║     👉 https://effects.nosmai.com/assets-store/filters                ║
+║                                                                        ║
+║  📖 Please update your project filters to the new format              ║
+║     for optimal performance and compatibility.                        ║
+║                                                                        ║
+╚════════════════════════════════════════════════════════════════════════╝
+''');
+  }
+
+  static void _debugPrintOldFilterStructureWarning() {
+    if (kReleaseMode) return;
+    debugPrint('''
+╔════════════════════════════════════════════════════════════════════════╗
+║                    ⚠️  OLD FILTER STRUCTURE DETECTED                  ║
+╠════════════════════════════════════════════════════════════════════════╣
+║                                                                        ║
+║  🚨 CRITICAL: Old filters found in "assets/filters/" directory!       ║
+║                                                                        ║
+║  ❌ The "assets/filters/" structure is now DEPRECATED and will not    ║
+║     work with the current version of Nosmai SDK.                      ║
+║                                                                        ║
+║  📢 ACTION REQUIRED:                                                  ║
+║     1. Remove all filters from "assets/filters/" directory            ║
+║     2. Download new filters from Nosmai Official Assets Store         ║
+║     3. Place them in the new structure:                               ║
+║        assets/nosmai_filters/{filter_name}/                           ║
+║          ├── {filter_name}_manifest.json                              ║
+║          ├── {filter_name}_preview.png                                ║
+║          └── {filter_name}.nosmai                                     ║
+║                                                                        ║
+║  🌐 Download new filters here:                                        ║
+║     👉 https://effects.nosmai.com/assets-store/filters                ║
+║                                                                        ║
+║  ℹ️  Your app will not load any filters until you update to the        ║
+║     new structure.                                                    ║
+║                                                                        ║
+╚════════════════════════════════════════════════════════════════════════╝
+''');
   }
 
   /// Helper function to parse error type from platform error code

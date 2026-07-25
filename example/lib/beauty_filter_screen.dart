@@ -226,14 +226,13 @@ class _BeautyFilterScreenState extends State<BeautyFilterScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         decoration: BoxDecoration(
-          color: isSelected
-              ? const Color(0xFF6C5CE7)
-              : Colors.white.withOpacity( 0.1),
+          color:
+              isSelected ? const Color(0xFF6C5CE7) : Colors.white.withAlpha(26),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: isSelected
                 ? const Color(0xFF6C5CE7)
-                : Colors.white.withOpacity( 0.3),
+                : Colors.white.withAlpha(77),
           ),
         ),
         child: Row(
@@ -293,7 +292,7 @@ class _BeautyFilterScreenState extends State<BeautyFilterScreen> {
               activeTrackColor: const Color(0xFF6C5CE7),
               inactiveTrackColor: Colors.white30,
               thumbColor: const Color(0xFF6C5CE7),
-              overlayColor: const Color(0xFF6C5CE7).withOpacity( 0.3),
+              overlayColor: const Color(0xFF6C5CE7).withAlpha(77),
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
               trackHeight: 3,
             ),
@@ -504,7 +503,7 @@ class _BeautyFilterScreenState extends State<BeautyFilterScreen> {
                   end: Alignment.bottomCenter,
                   colors: [
                     Colors.transparent,
-                    Colors.black.withOpacity( 0.8),
+                    Colors.black.withAlpha(204),
                   ],
                 ),
               ),

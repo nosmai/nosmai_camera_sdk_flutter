@@ -124,7 +124,8 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
     int? limit,
     bool fetchAllPages = true,
   }) {
-    throw UnimplementedError('getCloudFiltersWithOptions() has not been implemented.');
+    throw UnimplementedError(
+        'getCloudFiltersWithOptions() has not been implemented.');
   }
 
   /// Get cloud filters (backward compatible - fetches all filters)
@@ -145,6 +146,17 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
     throw UnimplementedError('getLocalFilters() has not been implemented.');
   }
 
+  /// Get all local filters grouped by filterType.
+  Future<Map<String, List<dynamic>>> getAllLocalFilters(
+      {bool forceRefresh = false}) {
+    throw UnimplementedError('getAllLocalFilters() has not been implemented.');
+  }
+
+  /// Development-only debug discovery for bundled .nosmai filters.
+  Future<List<dynamic>> getDebugFilters({NosmaiLocalFilterType? type}) {
+    throw UnimplementedError('getDebugFilters() has not been implemented.');
+  }
+
   /// Get local effects (AR effects, masks, etc.) with filterType "effect"
   Future<List<dynamic>> getLocalEffects() {
     throw UnimplementedError('getLocalEffects() has not been implemented.');
@@ -157,7 +169,8 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
 
   /// Get local beauty effects with filterType "beautyEffect"
   Future<List<dynamic>> getLocalBeautyEffects() {
-    throw UnimplementedError('getLocalBeautyEffects() has not been implemented.');
+    throw UnimplementedError(
+        'getLocalBeautyEffects() has not been implemented.');
   }
 
   /// Clear the local filters cache
@@ -168,7 +181,8 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
 
   /// Validate local filters and return detailed error/warning information
   Future<List<dynamic>> validateLocalFilters() {
-    throw UnimplementedError('validateLocalFilters() has not been implemented.');
+    throw UnimplementedError(
+        'validateLocalFilters() has not been implemented.');
   }
 
   // Recording Features

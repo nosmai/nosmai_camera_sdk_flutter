@@ -21,7 +21,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId "com.example.bundleId"
+        applicationId "com.nosmai.effect"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -45,5 +45,9 @@ flutter {
 
 
 dependencies {
-    implementation files('libs/nosmai-release.aar')
+    // DEV-ONLY (development phase): use the source-linked SDK module (see
+    // settings.gradle) so SDK changes apply without rebuilding the .aar.
+    // TO REVERT: uncomment the .aar line and comment out project(':nosmai').
+    // implementation files('libs/nosmai-release.aar')
+    implementation project(':nosmai')
 }

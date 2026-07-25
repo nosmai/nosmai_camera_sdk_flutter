@@ -246,6 +246,12 @@
   else if ([@"getLocalFilters" isEqualToString:method]) {
     [self handleGetLocalFilters:call result:result];
   }
+  else if ([@"getAllLocalFilters" isEqualToString:method]) {
+    [self handleGetAllLocalFilters:call result:result];
+  }
+  else if ([@"getDebugFilters" isEqualToString:method]) {
+    [self handleGetDebugFilters:call result:result];
+  }
   else if ([@"getLocalEffects" isEqualToString:method]) {
     [self handleGetLocalEffects:call result:result];
   }
@@ -2297,6 +2303,97 @@
   }
 }
 
+- (void)handleGetAllLocalFilters:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before getting local filters"
+                               details:@"Please call initWithLicense() first"]);
+    return;
+  }
+
+  BOOL forceRefresh = NO;
+  if (call.arguments && [call.arguments isKindOfClass:[NSDictionary class]]) {
+    NSDictionary *args = call.arguments;
+    forceRefresh = [args[@"forceRefresh"] boolValue];
+  }
+
+  if (forceRefresh) {
+    [self clearLocalFiltersCacheInternal];
+  }
+
+  @try {
+    NSArray<NSDictionary *> *allFilters = [self sanitizeFiltersForFlutter:[self getFlutterLocalFilters]];
+    NSMutableDictionary *grouped = [@{
+      @"filter": [NSMutableArray array],
+      @"effect": [NSMutableArray array],
+      @"background": [NSMutableArray array],
+      @"beauty_effect": [NSMutableArray array]
+    } mutableCopy];
+
+    for (NSDictionary *filterInfo in allFilters) {
+      NSString *type = [self normalizeLocalFilterTypeForFlutter:filterInfo[@"filterType"]];
+      NSMutableArray *bucket = grouped[type];
+      if (!bucket) {
+        bucket = [NSMutableArray array];
+        grouped[type] = bucket;
+      }
+      [bucket addObject:filterInfo];
+    }
+
+    result(grouped);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"FILTER_LOAD_ERROR"
+                               message:[NSString stringWithFormat:@"Error loading local filters: %@", exception.reason]
+                               details:exception.userInfo.description]);
+  }
+}
+
+- (void)handleGetDebugFilters:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before getting debug filters"
+                               details:@"Please call initWithLicense() first"]);
+    return;
+  }
+
+  NSString *requestedType = nil;
+  if (call.arguments && [call.arguments isKindOfClass:[NSDictionary class]]) {
+    NSDictionary *args = call.arguments;
+    id rawType = args[@"filterType"] ?: args[@"type"];
+    if ([rawType isKindOfClass:[NSString class]]) {
+      NSString *value = [(NSString *)rawType lowercaseString];
+      value = [value stringByReplacingOccurrencesOfString:@"-" withString:@"_"];
+      if (value.length > 0 && ![value isEqualToString:@"all"]) {
+        requestedType = [self normalizeLocalFilterTypeForFlutter:value];
+      }
+    }
+  }
+
+  @try {
+    NSArray<NSDictionary *> *allFilters = [self sanitizeFiltersForFlutter:[self getFlutterLocalFilters]];
+    NSMutableArray *debugFilters = [NSMutableArray array];
+
+    for (NSDictionary *filterInfo in allFilters) {
+      NSString *type = [self normalizeLocalFilterTypeForFlutter:filterInfo[@"filterType"]];
+      if (!requestedType || [type isEqualToString:requestedType]) {
+        NSMutableDictionary *debugInfo = [filterInfo mutableCopy];
+        debugInfo[@"filterType"] = type;
+        debugInfo[@"debug"] = @YES;
+        if (debugInfo[@"path"] && !debugInfo[@"effectPath"]) {
+          debugInfo[@"effectPath"] = debugInfo[@"path"];
+        }
+        [debugFilters addObject:[debugInfo copy]];
+      }
+    }
+
+    result(debugFilters);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"DEBUG_FILTER_LOAD_ERROR"
+                               message:[NSString stringWithFormat:@"Error loading debug filters: %@", exception.reason]
+                               details:exception.userInfo.description]);
+  }
+}
+
 - (void)handleGetLocalEffects:(FlutterMethodCall*)call result:(FlutterResult)result {
   if (!self.isInitialized) {
     result([FlutterError errorWithCode:@"NOT_INITIALIZED"
@@ -2372,6 +2469,29 @@
   }
 
   return [filteredResults copy];
+}
+
+- (NSString *)normalizeLocalFilterTypeForFlutter:(id)rawType {
+  if (![rawType isKindOfClass:[NSString class]]) {
+    return @"effect";
+  }
+
+  NSString *type = [(NSString *)rawType lowercaseString];
+  type = [type stringByReplacingOccurrencesOfString:@"-" withString:@"_"];
+
+  if ([type isEqualToString:@"filter"]) {
+    return @"filter";
+  }
+  if ([type isEqualToString:@"background"] || [type isEqualToString:@"bg"]) {
+    return @"background";
+  }
+  if ([type isEqualToString:@"beautyeffect"] ||
+      [type isEqualToString:@"beauty_effect"] ||
+      [type isEqualToString:@"beauty_effects"] ||
+      [type isEqualToString:@"beauty"]) {
+    return @"beauty_effect";
+  }
+  return @"effect";
 }
 
 - (void)handleValidateLocalFilters:(FlutterMethodCall*)call result:(FlutterResult)result {

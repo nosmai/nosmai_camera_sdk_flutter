@@ -1,12 +1,10 @@
 /// Nosmai Flutter Plugin Enums
 ///
 /// This file contains all the enumeration types used by the Nosmai Flutter plugin.
+library;
 
 /// Camera position enumeration
-enum NosmaiCameraPosition {
-  front,
-  back,
-}
+enum NosmaiCameraPosition { front, back }
 
 /// Filter types supported by Nosmai SDK
 enum NosmaiFilterType {
@@ -39,10 +37,7 @@ enum NosmaiFilterCategory {
 }
 
 /// Filter source type enumeration
-enum NosmaiFilterSourceType {
-  filter,
-  effect,
-}
+enum NosmaiFilterSourceType { filter, effect, background, beautyEffect }
 
 /// Local filter type enumeration
 ///
@@ -59,21 +54,23 @@ enum NosmaiLocalFilterType {
   background('background'),
 
   /// Preset beauty filter combinations
-  beautyEffect('beautyEffect');
+  beautyEffect('beauty_effect');
 
   final String value;
   const NosmaiLocalFilterType(this.value);
 
   /// Create from string value
   static NosmaiLocalFilterType fromString(String? value) {
-    switch (value) {
+    switch (value?.trim().toLowerCase()) {
       case 'filter':
         return NosmaiLocalFilterType.filter;
       case 'effect':
         return NosmaiLocalFilterType.effect;
       case 'background':
         return NosmaiLocalFilterType.background;
-      case 'beautyEffect':
+      case 'beauty_effect':
+      case 'beautyeffect':
+      case 'beauty-effect':
         return NosmaiLocalFilterType.beautyEffect;
       default:
         return NosmaiLocalFilterType.effect; // Default to effect
@@ -133,40 +130,19 @@ enum NosmaiErrorType {
 }
 
 /// SDK state enumeration
-enum NosmaiSdkState {
-  uninitialized,
-  initializing,
-  ready,
-  error,
-}
+enum NosmaiSdkState { uninitialized, initializing, ready, error }
 
 /// Flash mode enumeration
-enum NosmaiFlashMode {
-  off,
-  on,
-  auto,
-}
+enum NosmaiFlashMode { off, on, auto }
 
 /// Torch mode enumeration
-enum NosmaiTorchMode {
-  off,
-  on,
-  auto,
-}
+enum NosmaiTorchMode { off, on, auto }
 
 /// License status enumeration
-enum NosmaiLicenseStatus {
-  valid,
-  expired,
-  invalid,
-}
+enum NosmaiLicenseStatus { valid, expired, invalid }
 
 /// Background segmentation mode enumeration
-enum NosmaiBackgroundSegmentationMode {
-  color,
-  image,
-  video,
-}
+enum NosmaiBackgroundSegmentationMode { color, image, video }
 
 /// Lipstick style enumeration
 ///

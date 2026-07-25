@@ -63,6 +63,7 @@ flutter:
   #   - {filter_name}_preview.png
   #   - {filter_name}.nosmai
   assets:
+    - assets/filters/
     # - assets/nosmai_filters/color_invert/
     # - assets/nosmai_filters/khaby_lame/
     # - assets/nosmai_filters/text_filter/

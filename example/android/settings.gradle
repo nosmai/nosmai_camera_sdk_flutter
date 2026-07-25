@@ -18,8 +18,26 @@ pluginManagement {
 
 plugins {
     id "dev.flutter.flutter-plugin-loader" version "1.0.0"
-    id "com.android.application" version "8.1.0" apply false
+    // AGP bumped 8.1.0 → 8.7.3 to match the SDK's research app (the source-linked
+    // :nosmai module needs a recent AGP for compileSdk 35 + NDK 29 + 16KB pages),
+    // and to satisfy Flutter's minimum AGP (>= 8.1.1).
+    id "com.android.application" version "8.7.3" apply false
+    // DEV-ONLY: version for the source-linked :nosmai library module
+    // (its build.gradle uses `plugins { id 'com.android.library' }` with no version).
+    id "com.android.library" version "8.7.3" apply false
     id "org.jetbrains.kotlin.android" version "1.8.22" apply false
 }
 
 include ":app"
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DEV-ONLY (development phase): source-link the Nosmai SDK module instead of the
+// pre-built nosmai-release.aar. This makes SDK source changes take effect WITHOUT
+// rebuilding/copying the .aar. Paired with:
+//   - example/android/app/build.gradle  (implementation project(':nosmai'))
+//   - <plugin>/android/build.gradle      (compileOnly project(':nosmai'))
+// TO REVERT TO THE .aar: comment out the two lines below and uncomment the .aar
+// lines in those two files (all marked "DEV-ONLY").
+include ':nosmai'
+project(':nosmai').projectDir = new File('../../../nosmai_sdk/src/android/java/nosmai')
+// ─────────────────────────────────────────────────────────────────────────────

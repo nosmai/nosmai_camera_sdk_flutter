@@ -20,7 +20,7 @@ class _MetadataFilterExampleState extends State<MetadataFilterExample> {
   // Filter categories for display
   static const Map<NosmaiFilterCategory, FilterCategoryConfig>
       _categoryConfigs = {
-    NosmaiFilterCategory.beauty: FilterCategoryConfig(
+    NosmaiFilterCategory.beautyEffect: FilterCategoryConfig(
       name: 'Beauty Filters',
       icon: Icons.face,
       color: Colors.pink,
@@ -53,7 +53,6 @@ class _MetadataFilterExampleState extends State<MetadataFilterExample> {
   /// This method fetches filters from both local and cloud sources,
   /// then organizes them by category based on their metadata.
   Future<void> _loadFilters() async {
-    
     setState(() => _isLoading = true);
 
     try {
@@ -176,7 +175,7 @@ class _MetadataFilterExampleState extends State<MetadataFilterExample> {
         avatar: Icon(config.icon, color: config.color, size: 18),
         label: Text(filter.displayName),
         onPressed: () => _applyFilter(filter),
-        backgroundColor: config.color.withOpacity( 0.1),
+        backgroundColor: config.color.withAlpha(26),
       ),
     );
   }
@@ -227,7 +226,7 @@ class _MetadataFilterExampleState extends State<MetadataFilterExample> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
           decoration: BoxDecoration(
-            color: config.color.withOpacity( 0.2),
+            color: config.color.withAlpha(51),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Text(
@@ -257,7 +256,7 @@ class _MetadataFilterExampleState extends State<MetadataFilterExample> {
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(16),
-            color: Theme.of(context).primaryColor.withOpacity( 0.1),
+            color: Theme.of(context).primaryColor.withAlpha(26),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
