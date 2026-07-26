@@ -44,6 +44,7 @@ import android.media.MediaMuxer
 import android.media.MediaFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
+import android.media.MediaScannerConnection
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraCharacteristics
 import java.util.concurrent.ExecutorService
@@ -89,6 +90,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     private var isCameraPaused: Boolean = false  // New flag for pause/resume
     private var isCameraStarting: Boolean = false
     private var isCameraRunning: Boolean = false
+    private var cameraReadyNotified: Boolean = false
     private var oesModeDecided: Boolean = false
     private var useOesCameraInput: Boolean = false
     private var oesReadySurfaceTexture: SurfaceTexture? = null
@@ -337,6 +339,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             "nosmai_camera_preview",
             object : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
                 override fun create(context: Context?, viewId: Int, args: Any?): PlatformView {
+                    Log.i(TAG, "Creating Nosmai PlatformView preview viewId=$viewId")
                     val ctx = context ?: this@NosmaiFlutterPlugin.context
                     val container = android.widget.FrameLayout(ctx)
                     val pv = NosmaiPreviewView(ctx)
@@ -363,6 +366,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                     platformContainer = container
                     switchOverlayView = overlay
                     usingPlatformView = true
+                    cameraReadyNotified = false
 
                     pendingStartProcessing = true
 
@@ -462,6 +466,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             "applyHue" -> handleApplyHue(call, result)
             "applyRGBFilter" -> handleApplyRGBFilter(call, result)
             "applySharpening" -> handleApplySharpening(call, result)
+            "applyTeethWhitening" -> handleApplyTeethWhitening(call, result)
             "applyGrayscaleFilter" -> handleApplyGrayscaleFilter(result)
             "applyLipstick" -> handleApplyLipstick(call, result)
             "setLipstickIntensity" -> handleSetMakeupIntensity(NosmaiBeauty.MAKEUP_LIPSTICK, call, result)
@@ -522,6 +527,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             "setEffectParameterString" -> handleSetEffectParameterString(call, result)
             "isAdvancedFiltersEnabled" -> result.success(true)
             "setBackgroundSegmentation" -> handleSetBackgroundSegmentation(call, result)
+            "clearBackgroundSegmentation" -> handleClearBackgroundSegmentation(result)
             else -> result.notImplemented()
         }
     }
@@ -702,6 +708,14 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         }
         
         isSdkInitialized = true
+
+        if (usingPlatformView && pendingStartProcessing && !isProcessingActive && previewView != null) {
+            Handler(Looper.getMainLooper()).post {
+                try { attemptDeferredStart() } catch (t: Throwable) {
+                    Log.e(TAG, "PlatformView start after SDK init failed", t)
+                }
+            }
+        }
         
         
         try {
@@ -880,6 +894,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
             NosmaiSDK.startProcessing(previewView!!)
             isProcessingActive = true
+            cameraReadyNotified = false
             pendingStartProcessing = false
             try { NosmaiSDK.setCameraFacing(isFrontCamera) } catch (_: Throwable) {}
             try { NosmaiSDK.setMirrorX(isFrontCamera) } catch (_: Throwable) {}
@@ -1556,6 +1571,14 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         }, result)
     }
 
+    private fun handleApplyTeethWhitening(call: MethodCall, result: Result) {
+        if (!requireSdkReady(result)) return
+        val intensity = normalizedUnit(call.argument<Number>("intensity"), 0.0)
+        executeBeautyFilter("TeethWhitening", {
+            NosmaiBeauty.applyTeethWhitening(intensity)
+        }, result)
+    }
+
     private fun handleApplyGrayscaleFilter(result: Result) {
         if (!requireSdkReady(result)) return
         executeBeautyFilter("Grayscale", {
@@ -1921,6 +1944,17 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             result.success(true)
         } catch (t: Throwable) {
             Log.e(TAG, "setBackgroundSegmentation error", t)
+            result.success(false)
+        }
+    }
+
+    private fun handleClearBackgroundSegmentation(result: Result) {
+        try {
+            if (!requireSdkReady(result)) return
+            NosmaiEffects.clearBackgroundSegmentation()
+            result.success(true)
+        } catch (t: Throwable) {
+            Log.e(TAG, "clearBackgroundSegmentation error", t)
             result.success(false)
         }
     }
@@ -2441,9 +2475,12 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 90, outputStream)
             }
             
-            val mediaScanIntent = android.content.Intent(android.content.Intent.ACTION_MEDIA_SCANNER_SCAN_FILE)
-            mediaScanIntent.data = android.net.Uri.fromFile(imageFile)
-            context.sendBroadcast(mediaScanIntent)
+            MediaScannerConnection.scanFile(
+                context,
+                arrayOf(imageFile.absolutePath),
+                arrayOf("image/jpeg"),
+                null
+            )
             
             true
         } catch (e: IOException) {
@@ -2489,9 +2526,12 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         return try {
             videoFile.copyTo(destFile, overwrite = true)
             
-            val mediaScanIntent = android.content.Intent(android.content.Intent.ACTION_MEDIA_SCANNER_SCAN_FILE)
-            mediaScanIntent.data = android.net.Uri.fromFile(destFile)
-            context.sendBroadcast(mediaScanIntent)
+            MediaScannerConnection.scanFile(
+                context,
+                arrayOf(destFile.absolutePath),
+                arrayOf("video/mp4"),
+                null
+            )
             
             true
         } catch (e: IOException) {
@@ -2667,16 +2707,29 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         val pv = previewView ?: return
 
         if (usingPlatformView) {
+            Log.i(
+                TAG,
+                "Attempting PlatformView start: sdk=$isSdkInitialized processing=$isProcessingActive camera=$isCameraRunning"
+            )
+            if (!isSdkInitialized) {
+                Log.i(TAG, "PlatformView start deferred until Nosmai SDK initializes")
+                Handler(Looper.getMainLooper()).postDelayed({
+                    try { attemptDeferredStart() } catch (_: Throwable) {}
+                }, 100)
+                return
+            }
             try {
                 try { pv.initializePipeline() } catch (_: Throwable) {}
                 NosmaiSDK.startProcessing(pv)
                 isProcessingActive = true
+                cameraReadyNotified = false
                 try { NosmaiSDK.setCameraFacing(isFrontCamera) } catch (_: Throwable) {}
                 try { NosmaiSDK.setMirrorX(isFrontCamera) } catch (_: Throwable) {}
                 ensureCameraPermissionThenStart()
                 try { pv.requestRenderUpdate() } catch (_: Throwable) {}
             } catch (e: Throwable) {
-                isProcessingActive = false 
+                isProcessingActive = false
+                Log.e(TAG, "PlatformView deferred start error", e)
             } finally {
                 pendingStartProcessing = false
             }
@@ -2686,6 +2739,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             try {
                 NosmaiSDK.startProcessing(pv)
                 isProcessingActive = true
+                cameraReadyNotified = false
                 ensureCameraPermissionThenStart()
             } catch (e: Throwable) {
                 Log.e(TAG, "attemptDeferredStart (texture) error", e)
@@ -3161,17 +3215,6 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
     data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
-    private fun tryLoadPreviewBase64(file: File?): String? {
-        if (file == null || !file.exists()) return null
-        return try {
-            null
-        } catch (_: Throwable) { null }
-    }
-
-    private fun tryGetFilterType(file: File?): String? {
-        return null
-    }
-
     private fun bitmapToBase64(bmp: Bitmap): String {
         val baos = ByteArrayOutputStream()
         bmp.compress(Bitmap.CompressFormat.JPEG, 70, baos)
@@ -3267,6 +3310,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         try {
             camera2Helper?.stopCamera()
         } catch (_: Throwable) {}
+        cameraReadyNotified = false
         resetFpsCounter()
         if (clearReference) {
             camera2Helper = null
@@ -3315,6 +3359,18 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     }
 
     private fun handleFirstVisibleCameraFrame() {
+        if (!cameraReadyNotified) {
+            cameraReadyNotified = true
+            runOnMain {
+                try {
+                    Log.i(TAG, "Native camera ready; notifying Flutter")
+                    channel.invokeMethod("onCameraReady", null)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "Failed to notify Flutter camera ready", t)
+                }
+            }
+        }
+
         val mirror = pendingMirrorForNextFrame
         if (mirror != null) {
             try { NosmaiSDK.setMirrorX(mirror) } catch (_: Throwable) {}
@@ -3475,6 +3531,11 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         val pv = previewView ?: return
         val existingHelper = camera2Helper
 
+        Log.i(
+            TAG,
+            "startCamera requested: oes=$useOesCameraInput running=$isCameraRunning paused=$isCameraPaused existing=${existingHelper != null}"
+        )
+
         if (useOesCameraInput && currentOesSurfaceTexture(pv) == null) {
             Log.i(TAG, "Waiting for OES SurfaceTexture before camera helper creation")
             return
@@ -3529,6 +3590,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             }
 
             val started = helper.startCamera()
+            Log.i(TAG, "Camera helper start result=$started")
             isCameraRunning = started
             isCameraPaused = false
             if (!started && useOesCameraInput) {
@@ -3555,28 +3617,24 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
             // Add video track
             var videoTrackIndex = -1
-            var videoFormat: MediaFormat? = null
             for (i in 0 until videoExtractor.trackCount) {
                 val format = videoExtractor.getTrackFormat(i)
                 val mime = format.getString(MediaFormat.KEY_MIME)
                 if (mime != null && mime.startsWith("video/")) {
                     videoExtractor.selectTrack(i)
                     videoTrackIndex = muxer.addTrack(format)
-                    videoFormat = format
                     break
                 }
             }
 
             // Add audio track
             var audioTrackIndex = -1
-            var audioFormat: MediaFormat? = null
             for (i in 0 until audioExtractor.trackCount) {
                 val format = audioExtractor.getTrackFormat(i)
                 val mime = format.getString(MediaFormat.KEY_MIME)
                 if (mime != null && mime.startsWith("audio/")) {
                     audioExtractor.selectTrack(i)
                     audioTrackIndex = muxer.addTrack(format)
-                    audioFormat = format
                     break
                 }
             }

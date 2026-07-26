@@ -142,17 +142,18 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
     throw UnimplementedError('removeCloudFilter() has not been implemented.');
   }
 
+  /// Get production local filters from the manifest-based asset structure.
   Future<List<dynamic>> getLocalFilters({bool forceRefresh = false}) {
     throw UnimplementedError('getLocalFilters() has not been implemented.');
   }
 
-  /// Get all local filters grouped by filterType.
+  /// Get all production local filters grouped by filterType.
   Future<Map<String, List<dynamic>>> getAllLocalFilters(
       {bool forceRefresh = false}) {
     throw UnimplementedError('getAllLocalFilters() has not been implemented.');
   }
 
-  /// Development-only debug discovery for bundled .nosmai filters.
+  /// Development-only debug discovery for bundled loose .nosmai filters.
   Future<List<dynamic>> getDebugFilters({NosmaiLocalFilterType? type}) {
     throw UnimplementedError('getDebugFilters() has not been implemented.');
   }
@@ -260,6 +261,10 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
 
   Future<void> applySharpening(double level) {
     throw UnimplementedError('applySharpening() has not been implemented.');
+  }
+
+  Future<void> applyTeethWhitening(double intensity) {
+    throw UnimplementedError('applyTeethWhitening() has not been implemented.');
   }
 
   Future<void> applyGrayscaleFilter() {
@@ -383,6 +388,12 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
       NosmaiBackgroundSegmentationConfig config) {
     throw UnimplementedError(
         'setBackgroundSegmentation() has not been implemented.');
+  }
+
+  /// Clear/disable background segmentation.
+  Future<bool> clearBackgroundSegmentation() {
+    throw UnimplementedError(
+        'clearBackgroundSegmentation() has not been implemented.');
   }
 
   // Lipstick Methods

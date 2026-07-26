@@ -35,148 +35,61 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
   bool _isRecording = false;
   bool _isFrontCamera = true;
 
-  // Filter state
-  bool _isCloudFiltersLoading = false;
+  // Debug (.nosmai) filters sheet — the only external-filter list we keep.
   bool _isDebugFiltersLoading = false;
-  int _selectedCategoryIndex = 0;
   FilterItem? _activeFilter;
   List<NosmaiFilter> _debugFilters = [];
 
-  // Filter categories with pre-defined filters
-  late final List<FilterCategory> _categories;
-
   // UI Controllers
   late AnimationController _recordButtonController;
-  late AnimationController _filterPanelController;
-  bool _isFilterPanelVisible = false;
+
+  // ── Beauty sheet state — mirrors the Android MakeupBottomSheet. State lives on
+  //    the parent State (survives sheet close/reopen); the applied effects live in
+  //    the native engine. Slider values are stored in their final API ranges.
+  int _beautyCategory = 0;
+  // Active variant per makeup category (-1 = none):
+  // 0=lipstick 1=eyeshadow 2=blusher 3=eyelash 4=eyebrow
+  final List<int> _makeupVariant = [-1, -1, -1, -1, -1];
+  // Skin
+  double _bSmoothing = 0.0; // 0..1
+  double _bKeepTexture = 0.0; // 0..1 (sharpen = pore/texture preservation)
+  double _bWhitening = 0.0; // 0..1
+  // Adjust
+  double _bBrightness = 0.0; // -1..1, 0 neutral
+  double _bContrast = 1.0; // 0..2, 1 neutral
+  // Color
+  double _bHue = 0.0; // 0..360 degrees
+  double _bWbTemp = 5000.0; // 2000..8000 K
+  double _bWbTint = 0.0; // -100..100
+  double _bRed = 1.0; // 0..2, 1 neutral
+  double _bGreen = 1.0; // 0..2, 1 neutral
+  double _bBlue = 1.0; // 0..2, 1 neutral
+  // Teeth
+  double _bTeeth = 0.0; // 0..1
+
+  // Beauty category labels + icons (first 5 are makeup with variant chips).
+  static const List<String> _beautyCats = [
+    'Lipstick', 'Eyeshadow', 'Blusher', 'Eyelash', 'Eyebrow',
+    'Skin', 'Adjust', 'Color', 'Teeth',
+  ];
+  static const List<String> _beautyCatIcons = [
+    '💋', '🎨', '🌸', '👁️', '✏️', '✨', '🎛️', '🌈', '🦷',
+  ];
+  // Variant labels — order matches the style enum ordinals (0,1,2).
+  static const List<List<String>> _makeupVariants = [
+    ['Classic', 'Matte', 'Natural'], // Lipstick
+    ['Smokey', 'Shimmer', 'Natural'], // Eyeshadow
+    ['Round', 'Contour', 'Natural'], // Blusher
+    ['Natural', 'Dramatic', 'Wispy'], // Eyelash
+    ['Natural', 'Bold', 'Arched'], // Eyebrow
+  ];
+  // Per-category default makeup intensity.
+  static const List<double> _makeupIntensity = [0.5, 0.7, 0.6, 1.0, 0.8];
 
   @override
   void initState() {
     super.initState();
-    _initializeCategories();
     _setupAnimationControllers();
-    // _loadFiltersInBackground();
-  }
-
-  /// Initialize filter categories with default values
-  void _initializeCategories() {
-    _categories = [
-      FilterCategory(name: 'Effects', icon: Icons.auto_awesome, filters: []),
-      FilterCategory(
-        name: 'Beauty',
-        icon: Icons.face_retouching_natural,
-        filters: _createBeautyFilters(),
-      ),
-      FilterCategory(
-        name: 'Color',
-        icon: Icons.palette,
-        filters: _createColorFilters(),
-      ),
-      FilterCategory(
-        name: 'HSB',
-        icon: Icons.tune,
-        filters: _createHSBFilters(),
-      ),
-      FilterCategory(name: 'Cloud', icon: Icons.cloud_queue, filters: []),
-    ];
-  }
-
-  /// Create beauty filter items
-  List<FilterItem> _createBeautyFilters() {
-    return [
-      FilterItem(
-        id: 'skin_smoothing',
-        name: 'Smooth',
-        type: FilterType.slider,
-        value: 0.0,
-        min: 0.0,
-        max: 10.0,
-      ),
-      FilterItem(
-        id: 'skin_whitening',
-        name: 'Brighten',
-        type: FilterType.slider,
-        value: 0.0,
-        min: 0.0,
-        max: 10.0,
-      ),
-      FilterItem(
-        id: 'face_slimming',
-        name: 'Slim Face',
-        type: FilterType.slider,
-        value: 0.0,
-        min: 0.0,
-        max: 10.0,
-      ),
-      FilterItem(
-        id: 'eye_enlargement',
-        name: 'Big Eyes',
-        type: FilterType.slider,
-        value: 0.0,
-        min: 0.0,
-        max: 10.0,
-      ),
-    ];
-  }
-
-  /// Create color filter items
-  List<FilterItem> _createColorFilters() {
-    return [
-      FilterItem(
-        id: 'brightness',
-        name: 'Brightness',
-        type: FilterType.slider,
-        value: 0.0,
-        min: -1.0,
-        max: 1.0,
-      ),
-      FilterItem(
-        id: 'contrast',
-        name: 'Contrast',
-        type: FilterType.slider,
-        value: 1.0,
-        min: 0.0,
-        max: 2.0,
-      ),
-      FilterItem(
-        id: 'temperature',
-        name: 'Warmth',
-        type: FilterType.slider,
-        value: 5000.0,
-        min: 2000.0,
-        max: 8000.0,
-      ),
-    ];
-  }
-
-  /// Create HSB filter items
-  List<FilterItem> _createHSBFilters() {
-    return [
-      FilterItem(
-        id: 'hsb_hue',
-        name: 'Hue',
-        type: FilterType.slider,
-        value: 0.0,
-        min: -360.0,
-        max: 360.0,
-      ),
-      FilterItem(
-        id: 'hsb_saturation',
-        name: 'Saturation',
-        type: FilterType.slider,
-        value: 1.0,
-        min: 0.0,
-        max: 2.0,
-      ),
-      FilterItem(
-        id: 'hsb_brightness',
-        name: 'Brightness',
-        type: FilterType.slider,
-        value: 1.0,
-        min: 0.0,
-        max: 2.0,
-      ),
-    ];
   }
 
   /// Setup animation controllers
@@ -185,123 +98,6 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
       duration: const Duration(milliseconds: 200),
       vsync: this,
     );
-    _filterPanelController = AnimationController(
-      duration: const Duration(milliseconds: 300),
-      vsync: this,
-    );
-  }
-
-  Future<void> _loadEffectFilters() async {
-    try {
-      final filters = await _nosmai.getLocalFilters();
-
-      final effectFilters = <FilterItem>[];
-
-      for (final filter in filters) {
-        if (filter.isLocalFilter) {
-          effectFilters.add(
-            FilterItem(
-              id: filter.path,
-              name: filter.displayName,
-              type: FilterType.effect,
-              path: filter.path,
-            ),
-          );
-        }
-      }
-
-      setState(() {
-        _categories[0].filters = effectFilters;
-      });
-    } catch (e) {
-      debugPrint('Error loading effect filters: $e');
-    }
-  }
-
-  /// Load cloud filters from the SDK
-  ///
-  /// This method fetches available cloud filters and logs the response for debugging.
-  /// Empty results are normal and don't indicate an error.
-  Future<void> _loadCloudFilters() async {
-    if (_isCloudFiltersLoading) return;
-
-    setState(() {
-      _isCloudFiltersLoading = true;
-    });
-
-    try {
-      final filters = await _nosmai.getCloudFilters();
-
-      final cloudEffectFilters = _createCloudFilterItems(filters);
-      _updateCloudFiltersInUI(cloudEffectFilters);
-    } catch (e) {
-      debugPrint('⚠️ Cloud filters error: $e');
-      _handleCloudFiltersError(e);
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isCloudFiltersLoading = false;
-        });
-      }
-    }
-  }
-
-  /// Create FilterItem objects from cloud filters
-  List<FilterItem> _createCloudFilterItems(List<dynamic> filters) {
-    return filters
-        .map(
-          (filter) => FilterItem(
-            id: filter.id,
-            name: filter.displayName,
-            type: FilterType.effect,
-            path: filter.path, // Path is null if not downloaded
-            isDownloaded: filter.isDownloaded, // Check if already downloaded
-          ),
-        )
-        .toList();
-  }
-
-  /// Update cloud filters in the UI
-  void _updateCloudFiltersInUI(List<FilterItem> cloudFilters) {
-    setState(() {
-      final cloudCategoryIndex = _categories.indexWhere(
-        (cat) => cat.name == 'Cloud',
-      );
-      if (cloudCategoryIndex != -1) {
-        _categories[cloudCategoryIndex].filters = cloudFilters;
-      }
-    });
-  }
-
-  /// Handle cloud filters loading errors
-  void _handleCloudFiltersError(dynamic error) {
-    // Only show user-facing error for actual exceptions, not empty results
-    if (mounted && error.toString().contains('PlatformException')) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Cloud filters temporarily unavailable'),
-          backgroundColor: Colors.orange,
-          duration: Duration(seconds: 2),
-        ),
-      );
-    }
-  }
-
-  /// Load filters in background without blocking the UI
-  ///
-  /// This method loads both effect and cloud filters asynchronously to avoid
-  /// blocking the camera interface during startup.
-  // ignore: unused_element
-  Future<void> _loadFiltersInBackground() async {
-    // Load effect filters in background
-    Future.microtask(() async {
-      await _loadEffectFilters();
-    });
-
-    // Load cloud filters asynchronously
-    Future.microtask(() async {
-      await _loadCloudFilters();
-    });
   }
 
   Future<List<NosmaiFilter>> _loadDebugFilters() async {
@@ -394,192 +190,40 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
     }
   }
 
-  void _toggleFilterPanel() {
-    setState(() {
-      _isFilterPanelVisible = !_isFilterPanelVisible;
-    });
-    if (_isFilterPanelVisible) {
-      _filterPanelController.forward();
-    } else {
-      _filterPanelController.reverse();
-    }
-  }
-
-  Future<void> _applyFilter(FilterItem filter) async {
-    setState(() {
-      _activeFilter = filter;
-    });
-
-    try {
-      switch (filter.id) {
-        // Beauty filters
-        case 'skin_smoothing':
-          await _nosmai.applySkinSmoothing(filter.value);
-          break;
-        case 'skin_whitening':
-          await _nosmai.applySkinWhitening(filter.value);
-          break;
-        // Color filters
-        case 'brightness':
-          await _nosmai.applyBrightnessFilter(filter.value);
-          break;
-        case 'contrast':
-          await _nosmai.applyContrastFilter(filter.value);
-          break;
-        case 'temperature':
-          await _nosmai.applyWhiteBalance(temperature: filter.value, tint: 0.0);
-          break;
-
-        // HSB filters
-        case 'hsb_hue':
-          await _applyHSBFilters();
-          break;
-        case 'hsb_saturation':
-          await _applyHSBFilters();
-          break;
-        case 'hsb_brightness':
-          await _applyHSBFilters();
-          break;
-
-        // Effect filters
-        default:
-          if (filter.type == FilterType.effect) {
-            await _applyEffectFilter(filter);
-          }
-      }
-    } catch (e) {
-      debugPrint('Error applying filter: $e');
-    }
-  }
-
-  Future<void> _applyEffectFilter(FilterItem filter) async {
-    try {
-      // Check if this is a cloud filter that needs to be downloaded
-      if ((filter.path == null || filter.path!.isEmpty) &&
-          !filter.isDownloaded) {
-        // This is a cloud filter that needs to be downloaded
-
-        // Show loading indicator
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Text('Downloading ${filter.name}...'),
-                ],
-              ),
-              backgroundColor: const Color(0xFF6C5CE7),
-              duration: const Duration(seconds: 3),
-            ),
-          );
-        }
-
-        // Download the cloud filter
-        final downloadResult = await _nosmai.downloadCloudFilter(filter.id);
-
-        if (downloadResult['success'] == true) {
-          // Update filter path with downloaded path
-          final downloadedPath = downloadResult['path'] as String?;
-          if (downloadedPath != null) {
-            filter.path = downloadedPath;
-
-            // Apply the downloaded filter
-            await _nosmai.applyFilter(downloadedPath);
-
-            // Show success message
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('${filter.name} downloaded and applied!'),
-                  backgroundColor: Colors.green,
-                  duration: const Duration(seconds: 2),
-                ),
-              );
-            }
-          } else {
-            throw Exception('Download succeeded but no path returned');
-          }
-        } else {
-          throw Exception(downloadResult['error'] ?? 'Download failed');
-        }
-      } else {
-        // This is a local filter or already downloaded cloud filter
-        await _nosmai.applyFilter(filter.path!);
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to apply ${filter.name}: $e'),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _applyHSBFilters() async {
-    final hueFilter = _categories[3].filters.firstWhere(
-          (f) => f.id == 'hsb_hue',
-        );
-    final satFilter = _categories[3].filters.firstWhere(
-          (f) => f.id == 'hsb_saturation',
-        );
-    final brightnessFilter = _categories[3].filters.firstWhere(
-          (f) => f.id == 'hsb_brightness',
-        );
-
-    try {
-      // Apply hue using standalone filter (HSB hue not implemented)
-      if (hueFilter.value != 0.0) {
-        double hueValue =
-            hueFilter.value < 0 ? hueFilter.value + 360 : hueFilter.value;
-        await _nosmai.applyHue(hueValue);
-      }
-
-      // Apply saturation and brightness
-      await _nosmai.adjustHSB(
-        hue: 0.0,
-        saturation: satFilter.value,
-        brightness: brightnessFilter.value,
-      );
-    } catch (e) {
-      debugPrint('Error applying HSB filters: $e');
-    }
-  }
-
   Future<void> _resetAllFilters() async {
     try {
+      await _nosmai.removeAllMakeup();
       await _nosmai.removeBuiltInFilters();
       await _nosmai.removeAllFilters();
-
-      // Reset all filter values
-      for (final category in _categories) {
-        for (final filter in category.filters) {
-          if (filter.type == FilterType.slider) {
-            setState(() {
-              filter.value = filter.defaultValue;
-            });
-          }
-        }
-      }
-
+      _resetBeautyState();
       setState(() {
         _activeFilter = null;
       });
     } catch (e) {
       debugPrint('Error resetting filters: $e');
     }
+  }
+
+  /// Reset all beauty-sheet slider/variant state back to neutral. Does NOT touch
+  /// the engine (the caller already tore the native filters down).
+  void _resetBeautyState() {
+    setState(() {
+      for (int i = 0; i < _makeupVariant.length; i++) {
+        _makeupVariant[i] = -1;
+      }
+      _bSmoothing = 0.0;
+      _bKeepTexture = 0.0;
+      _bWhitening = 0.0;
+      _bBrightness = 0.0;
+      _bContrast = 1.0;
+      _bHue = 0.0;
+      _bWbTemp = 5000.0;
+      _bWbTint = 0.0;
+      _bRed = 1.0;
+      _bGreen = 1.0;
+      _bBlue = 1.0;
+      _bTeeth = 0.0;
+    });
   }
 
   Future<void> _toggleRecording() async {
@@ -1213,41 +857,6 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
             ),
           ),
 
-          // Filter Panel Backdrop
-          if (_isFilterPanelVisible)
-            Positioned.fill(
-              child: GestureDetector(
-                onTap: _toggleFilterPanel,
-                child: Container(color: Colors.transparent),
-              ),
-            ),
-
-          // Filter Panel
-          if (_isFilterPanelVisible)
-            Positioned(
-              bottom: 0,
-              left: 0,
-              right: 0,
-              child: AnimatedBuilder(
-                animation: _filterPanelController,
-                builder: (context, child) {
-                  final screenHeight = MediaQuery.of(context).size.height;
-                  final panelHeight =
-                      screenHeight < 700 ? screenHeight * 0.4 : 300.0;
-                  return Transform.translate(
-                    offset: Offset(
-                      0,
-                      panelHeight * (1 - _filterPanelController.value),
-                    ),
-                    child: Opacity(
-                      opacity: _filterPanelController.value,
-                      child: _buildFilterPanel(),
-                    ),
-                  );
-                },
-              ),
-            ),
-
           Positioned(
             left: 20,
             top: MediaQuery.of(context).size.height * 0.43,
@@ -1353,23 +962,10 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                                 ),
                               ),
 
-                              // Filters
+                              // Beauty (opens the Android-style beauty sheet)
                               _buildActionButton(
-                                icon: Icons.auto_awesome,
-                                onTap: _toggleFilterPanel,
-                                isActive: _isFilterPanelVisible,
-                                size: 20,
-                              ),
-
-                              // Effects
-                              _buildActionButton(
-                                icon: Icons.blur_on_rounded,
-                                onTap: () {
-                                  setState(() => _selectedCategoryIndex = 0);
-                                  if (!_isFilterPanelVisible) {
-                                    _toggleFilterPanel();
-                                  }
-                                },
+                                icon: Icons.face_retouching_natural,
+                                onTap: _openBeautySheet,
                                 size: 20,
                               ),
                             ],
@@ -1430,37 +1026,6 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
               ),
             ),
 
-          // Filter Loading Indicator (non-blocking)
-          if (_isCloudFiltersLoading)
-            Positioned(
-              bottom: 320,
-              right: 20,
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.black.withAlpha(179),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Color(0xFF6C5CE7),
-                      ),
-                    ),
-                    SizedBox(width: 8),
-                    Text(
-                      'Loading filters...',
-                      style: TextStyle(color: Colors.white, fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-            ),
         ],
       ),
     );
@@ -1507,84 +1072,6 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
           shape: BoxShape.circle,
         ),
         child: Icon(icon, color: Colors.white, size: size),
-      ),
-    );
-  }
-
-  Widget _buildFilterPanel() {
-    final screenHeight = MediaQuery.of(context).size.height;
-    final panelHeight = screenHeight < 700 ? screenHeight * 0.4 : 300.0;
-
-    return Container(
-      height: panelHeight,
-      decoration: const BoxDecoration(
-        color: Color(0xFF1A1A1A),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: Column(
-        children: [
-          // Handle
-          Container(
-            width: 40,
-            height: 4,
-            margin: const EdgeInsets.only(top: 12, bottom: 12),
-            decoration: BoxDecoration(
-              color: Colors.white.withAlpha(77),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-
-          // Category Tabs
-          SizedBox(
-            height: 40,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: _categories.length,
-              itemBuilder: (context, index) {
-                final category = _categories[index];
-                final isSelected = _selectedCategoryIndex == index;
-
-                return GestureDetector(
-                  onTap: () => setState(() => _selectedCategoryIndex = index),
-                  child: Container(
-                    margin: const EdgeInsets.only(right: 8),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? const Color(0xFF6C5CE7)
-                          : Colors.white.withAlpha(26),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(category.icon, color: Colors.white, size: 16),
-                        const SizedBox(width: 6),
-                        Text(
-                          category.name,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          // Filter Content
-          Expanded(child: _buildFilterContent()),
-        ],
       ),
     );
   }
@@ -1745,161 +1232,448 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
     }
   }
 
-  /// Since cloud filters now load automatically, the button is no longer needed.
-  Widget _buildFilterContent() {
-    final category = _categories[_selectedCategoryIndex];
+  // ───────────────────────────────────────────────────────────────────────────
+  // Beauty sheet — Flutter port of the Android MakeupBottomSheet. ONE category
+  // row (5 makeup + Skin / Adjust / Color / Teeth). Tapping a category fills the
+  // panel below: makeup → variant chips, adjustments → sliders. Multiple layers
+  // stay active at once; selecting a category only changes what is SHOWN. State
+  // lives on the parent State so it survives sheet close/reopen.
+  // ───────────────────────────────────────────────────────────────────────────
+  void _openBeautySheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF151515),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => StatefulBuilder(
+        builder: (_, setSheet) => _buildBeautySheet(setSheet),
+      ),
+    );
+  }
 
-    // Show loading indicator for cloud filters while they are being fetched.
-    if (category.name == 'Cloud' && _isCloudFiltersLoading) {
-      return const Center(
-        child: CircularProgressIndicator(color: Color(0xFF6C5CE7)),
-      );
-    }
+  Widget _buildBeautySheet(StateSetter setSheet) {
+    final media = MediaQuery.of(context);
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: 10,
+          bottom: 16 + media.viewInsets.bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 5,
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: Colors.white.withAlpha(85),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+            ),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    '💄  Beauty',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () async {
+                    await _clearAllBeauty();
+                    setSheet(() {});
+                  },
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    child: Text(
+                      'Clear All',
+                      style: TextStyle(
+                        color: Color(0xFFFF6B6B),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Tap a category — makeup shows styles, the rest show sliders.',
+              style: TextStyle(color: Colors.white.withAlpha(140), fontSize: 12),
+            ),
+            const SizedBox(height: 14),
+            _sectionLabel('CATEGORY'),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 92,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                itemCount: _beautyCats.length,
+                itemBuilder: (_, i) => _beautyCatChip(i, setSheet),
+              ),
+            ),
+            const SizedBox(height: 14),
+            _sectionLabel('OPTIONS'),
+            const SizedBox(height: 6),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: media.size.height * 0.38),
+              child: SingleChildScrollView(child: _beautyPanel(setSheet)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
-    if (category.filters.isEmpty) {
-      return Center(
-        child: Text(
-          'No filters available',
-          style: TextStyle(color: Colors.white.withAlpha(128), fontSize: 14),
+  Widget _sectionLabel(String text) => Text(
+        text,
+        style: TextStyle(
+          color: Colors.white.withAlpha(140),
+          fontSize: 11,
+          letterSpacing: 1.2,
         ),
       );
-    }
 
-    // For effect or cloud filters, show horizontal scrollable list
-    if (category.name == 'Effects' || category.name == 'Cloud') {
-      return SizedBox(
-        height: 80,
-        child: ListView.builder(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          itemCount: category.filters.length,
-          itemBuilder: (context, index) {
-            final filter = category.filters[index];
-            final isActive = _activeFilter?.id == filter.id;
+  Widget _beautyCatChip(int i, StateSetter setSheet) {
+    final selected = _beautyCategory == i;
+    final active = _categoryHasActive(i);
+    return GestureDetector(
+      onTap: () => setSheet(() => _beautyCategory = i),
+      child: Container(
+        width: 74,
+        margin: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF6C5CE7) : Colors.white.withAlpha(20),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color:
+                selected ? const Color(0xFF6C5CE7) : Colors.white.withAlpha(30),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_beautyCatIcons[i], style: const TextStyle(fontSize: 22)),
+            const SizedBox(height: 6),
+            Text(
+              _beautyCats[i],
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: active ? const Color(0xFF74B9FF) : Colors.transparent,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
-            return GestureDetector(
-              onTap: () => _applyFilter(filter),
+  Widget _beautyPanel(StateSetter setSheet) {
+    final cat = _beautyCategory;
+
+    // Makeup categories → variant chips.
+    if (cat < 5) {
+      final variants = _makeupVariants[cat];
+      final active = _makeupVariant[cat];
+      return Row(
+        children: List.generate(variants.length, (vi) {
+          final isSel = vi == active;
+          return Expanded(
+            child: GestureDetector(
+              onTap: () => _onVariantTap(cat, vi, setSheet),
               child: Container(
-                margin: const EdgeInsets.only(right: 12),
+                margin: const EdgeInsets.only(right: 8),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                decoration: BoxDecoration(
+                  color: isSel
+                      ? const Color(0xFF6C5CE7)
+                      : Colors.white.withAlpha(20),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isSel
+                        ? const Color(0xFF6C5CE7)
+                        : Colors.white.withAlpha(30),
+                  ),
+                ),
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      width: 50,
-                      height: 50,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: isActive
-                            ? const Color(0xFF6C5CE7)
-                            : Colors.white.withAlpha(26),
-                        border: Border.all(
-                          color: isActive
-                              ? const Color(0xFF6C5CE7)
-                              : Colors.white.withAlpha(51),
-                          width: 2,
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.auto_awesome,
-                        color: Colors.white,
-                        size: 20,
+                    Text(
+                      '${vi + 1}',
+                      style: TextStyle(
+                        color: Colors.white.withAlpha(150),
+                        fontSize: 11,
                       ),
                     ),
                     const SizedBox(height: 4),
-                    SizedBox(
-                      width: 60,
-                      child: Text(
-                        filter.name,
-                        style: TextStyle(
-                          color: Colors.white.withAlpha(204),
-                          fontSize: 10,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
+                    Text(
+                      variants[vi],
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],
                 ),
               ),
-            );
-          },
-        ),
+            ),
+          );
+        }),
       );
     }
 
-    // For slider filters, show horizontal scrollable list
-    return SizedBox(
-      height: 80,
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: category.filters.length,
-        itemBuilder: (context, index) {
-          final filter = category.filters[index];
-
-          return Container(
-            width: 120,
-            margin: const EdgeInsets.only(right: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Text(
-                  filter.name,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  filter.max > 100
-                      ? filter.value.toStringAsFixed(0)
-                      : filter.value.toStringAsFixed(filter.max > 10 ? 0 : 2),
-                  style: TextStyle(
-                    color: Colors.white.withAlpha(153),
-                    fontSize: 10,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SliderTheme(
-                  data: SliderTheme.of(context).copyWith(
-                    activeTrackColor: const Color(0xFF6C5CE7),
-                    inactiveTrackColor: Colors.white.withAlpha(51),
-                    thumbColor: const Color(0xFF6C5CE7),
-                    overlayColor: const Color(0xFF6C5CE7).withAlpha(77),
-                    thumbShape: const RoundSliderThumbShape(
-                      enabledThumbRadius: 6,
-                    ),
-                    trackHeight: 3,
-                  ),
-                  child: Slider(
-                    value: filter.value.clamp(filter.min, filter.max),
-                    min: filter.min,
-                    max: filter.max,
-                    onChanged: (value) {
-                      setState(() {
-                        filter.value = value;
-                      });
-                    },
-                    onChangeEnd: (_) => _applyFilter(filter),
-                  ),
-                ),
-              ],
+    // Adjustment groups → sliders. Values are stored/passed in final API ranges.
+    switch (cat) {
+      case 5: // Skin
+        return Column(
+          children: [
+            _beautySlider('✨  Smoothing', _bSmoothing, 0, 1, (v) {
+              _bSmoothing = v;
+              _nosmai.applySkinSmoothing(v);
+            }, setSheet),
+            _beautySlider('🫧  Keep texture', _bKeepTexture, 0, 1, (v) {
+              _bKeepTexture = v;
+              _nosmai.applySharpening(v);
+            }, setSheet),
+            _beautySlider('🤍  Whitening', _bWhitening, 0, 1, (v) {
+              _bWhitening = v;
+              _nosmai.applySkinWhitening(v);
+            }, setSheet),
+          ],
+        );
+      case 6: // Adjust
+        return Column(
+          children: [
+            _beautySlider('☀️  Brightness', _bBrightness, -1, 1, (v) {
+              _bBrightness = v;
+              _nosmai.applyBrightnessFilter(v);
+            }, setSheet),
+            _beautySlider('🎛️  Contrast', _bContrast, 0, 2, (v) {
+              _bContrast = v;
+              _nosmai.applyContrastFilter(v);
+            }, setSheet),
+            // NOTE: Saturation intentionally omitted — the Flutter plugin's
+            // adjustHSB is an Android stub that drops saturation and only
+            // re-applies hue (which would reset the Hue slider). Needs a real
+            // applySaturation channel (like teeth) before it can go here.
+          ],
+        );
+      case 7: // Color
+        return Column(
+          children: [
+            _beautySlider('🎨  Hue', _bHue, 0, 360, (v) {
+              _bHue = v;
+              _nosmai.applyHue(v);
+            }, setSheet),
+            _beautySlider('🌡️  WB Temp', _bWbTemp, 2000, 8000, (v) {
+              _bWbTemp = v;
+              _nosmai.applyWhiteBalance(temperature: v, tint: _bWbTint);
+            }, setSheet),
+            _beautySlider('🎚️  WB Tint', _bWbTint, -100, 100, (v) {
+              _bWbTint = v;
+              _nosmai.applyWhiteBalance(temperature: _bWbTemp, tint: v);
+            }, setSheet),
+            _beautySlider('🔴  Red', _bRed, 0, 2, (v) {
+              _bRed = v;
+              _nosmai.applyRGBFilter(red: _bRed, green: _bGreen, blue: _bBlue);
+            }, setSheet),
+            _beautySlider('🟢  Green', _bGreen, 0, 2, (v) {
+              _bGreen = v;
+              _nosmai.applyRGBFilter(red: _bRed, green: _bGreen, blue: _bBlue);
+            }, setSheet),
+            _beautySlider('🔵  Blue', _bBlue, 0, 2, (v) {
+              _bBlue = v;
+              _nosmai.applyRGBFilter(red: _bRed, green: _bGreen, blue: _bBlue);
+            }, setSheet),
+          ],
+        );
+      case 8: // Teeth
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _beautySlider('🦷  Whitening', _bTeeth, 0, 1, (v) {
+              _bTeeth = v;
+              _nosmai.applyTeethWhitening(v);
+            }, setSheet),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Smile to see it — teeth whitening only shows when your '
+                'mouth is open.',
+                style:
+                    TextStyle(color: Colors.white.withAlpha(140), fontSize: 11),
+              ),
             ),
-          );
-        },
+          ],
+        );
+    }
+    return const SizedBox.shrink();
+  }
+
+  Widget _beautySlider(
+    String label,
+    double value,
+    double min,
+    double max,
+    void Function(double) onChange,
+    StateSetter setSheet,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$label    ${max > 10 ? value.toStringAsFixed(0) : value.toStringAsFixed(2)}',
+            style: const TextStyle(color: Colors.white, fontSize: 13),
+          ),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              activeTrackColor: const Color(0xFF6C5CE7),
+              inactiveTrackColor: Colors.white.withAlpha(51),
+              thumbColor: const Color(0xFF6C5CE7),
+              overlayColor: const Color(0xFF6C5CE7).withAlpha(77),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+              trackHeight: 3,
+            ),
+            child: Slider(
+              value: value.clamp(min, max),
+              min: min,
+              max: max,
+              onChanged: (v) => setSheet(() => onChange(v)),
+            ),
+          ),
+        ],
       ),
     );
+  }
+
+  /// Tap a variant: tap the active one again → remove that category; else apply.
+  /// Layers stack — applying one makeup category never clears the others.
+  Future<void> _onVariantTap(int cat, int vi, StateSetter setSheet) async {
+    try {
+      if (_makeupVariant[cat] == vi) {
+        await _removeMakeup(cat);
+        _makeupVariant[cat] = -1;
+      } else {
+        await _applyMakeup(cat, vi);
+        _makeupVariant[cat] = vi;
+      }
+    } catch (e) {
+      debugPrint('Beauty variant tap error: $e');
+    }
+    setSheet(() {});
+  }
+
+  Future<void> _applyMakeup(int cat, int vi) async {
+    final intensity = _makeupIntensity[cat];
+    switch (cat) {
+      case 0:
+        await _nosmai.applyLipstick(
+            style: NosmaiLipstickStyle.values[vi], intensity: intensity);
+        break;
+      case 1:
+        await _nosmai.applyEyeshadow(
+            style: NosmaiEyeshadowStyle.values[vi], intensity: intensity);
+        break;
+      case 2:
+        await _nosmai.applyBlusher(
+            style: NosmaiBlusherStyle.values[vi], intensity: intensity);
+        break;
+      case 3:
+        await _nosmai.applyEyelash(
+            style: NosmaiEyelashStyle.values[vi], intensity: intensity);
+        break;
+      case 4:
+        await _nosmai.applyEyebrow(
+            style: NosmaiEyebrowStyle.values[vi], intensity: intensity);
+        break;
+    }
+  }
+
+  Future<void> _removeMakeup(int cat) async {
+    switch (cat) {
+      case 0:
+        await _nosmai.removeLipstick();
+        break;
+      case 1:
+        await _nosmai.removeEyeshadow();
+        break;
+      case 2:
+        await _nosmai.removeBlusher();
+        break;
+      case 3:
+        await _nosmai.removeEyelash();
+        break;
+      case 4:
+        await _nosmai.removeEyebrow();
+        break;
+    }
+  }
+
+  /// Whether a category currently has an active effect (drives the blue dot).
+  bool _categoryHasActive(int i) {
+    switch (i) {
+      case 5:
+        return _bSmoothing > 0 || _bKeepTexture > 0 || _bWhitening > 0;
+      case 6:
+        return _bBrightness != 0 || _bContrast != 1;
+      case 7:
+        return _bHue != 0 ||
+            _bWbTemp != 5000 ||
+            _bWbTint != 0 ||
+            _bRed != 1 ||
+            _bGreen != 1 ||
+            _bBlue != 1;
+      case 8:
+        return _bTeeth > 0;
+      default:
+        return i < 5 && _makeupVariant[i] != -1;
+    }
+  }
+
+  /// Clear EVERY built-in beauty effect (makeup layers + adjustments).
+  Future<void> _clearAllBeauty() async {
+    try {
+      await _nosmai.removeAllMakeup();
+      await _nosmai.removeAllBeautyEffects();
+      await _nosmai.removeBuiltInFilters();
+    } catch (e) {
+      debugPrint('Clear beauty error: $e');
+    }
+    _resetBeautyState();
   }
 
   @override
   void dispose() {
     _recordButtonController.dispose();
-    _filterPanelController.dispose();
     super.dispose();
   }
 }
@@ -1907,18 +1681,8 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
 // Data Models
 enum FilterType { slider, toggle, effect }
 
-class FilterCategory {
-  final String name;
-  final IconData icon;
-  List<FilterItem> filters;
-
-  FilterCategory({
-    required this.name,
-    required this.icon,
-    required this.filters,
-  });
-}
-
+/// Lightweight descriptor for an applied filter — used by the debug (.nosmai)
+/// filters sheet and the active-filter chip.
 class FilterItem {
   final String id;
   final String name;
@@ -1939,17 +1703,4 @@ class FilterItem {
     this.path,
     this.isDownloaded = true, // Default to true for local filters
   });
-
-  double get defaultValue {
-    switch (id) {
-      case 'contrast':
-      case 'hsb_saturation':
-      case 'hsb_brightness':
-        return 1.0;
-      case 'temperature':
-        return 5000.0;
-      default:
-        return 0.0;
-    }
-  }
 }

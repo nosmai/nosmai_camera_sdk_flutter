@@ -112,6 +112,9 @@
   else if ([@"applySharpening" isEqualToString:method]) {
     [self handleApplySharpening:call result:result];
   }
+  else if ([@"applyTeethWhitening" isEqualToString:method]) {
+    [self handleApplyTeethWhitening:call result:result];
+  }
   else if ([@"applyGrayscaleFilter" isEqualToString:method]) {
     [self handleApplyGrayscaleFilter:call result:result];
   }
@@ -740,6 +743,32 @@
   
   @try {
     [[NosmaiCore shared].effects applySharpening:level.floatValue];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"FILTER_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleApplyTeethWhitening:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before applying filters"
+                               details:nil]);
+    return;
+  }
+
+  NSNumber* intensity = call.arguments[@"intensity"];
+  if (!intensity) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"Intensity value is required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiCore shared].effects applyTeethWhitening:intensity.floatValue];
     result(nil);
   } @catch (NSException *exception) {
     result([FlutterError errorWithCode:@"FILTER_ERROR"

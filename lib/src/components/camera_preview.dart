@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../nosmai_camera_sdk.dart';
+import '../platform/method_channel.dart';
 
 class NosmaiCameraPreview extends StatefulWidget {
   const NosmaiCameraPreview({
@@ -57,6 +58,18 @@ class _NosmaiCameraPreviewState extends State<NosmaiCameraPreview>
   late final NosmaiFlutter _nosmaiFlutter;
   static int _viewCounter = 0;
   late final String _viewKey;
+  bool _notifiedInitialized = false;
+
+  void _handleNativeCameraReady() {
+    if (!mounted || _notifiedInitialized) return;
+    _notifiedInitialized = true;
+    setState(() {
+      _isInitialized = true;
+      _isInitializing = false;
+      _initError = null;
+    });
+    widget.onInitialized?.call();
+  }
 
   @override
   void initState() {
@@ -71,11 +84,10 @@ class _NosmaiCameraPreviewState extends State<NosmaiCameraPreview>
     widget.controller?._attach(this);
 
     if (defaultTargetPlatform == TargetPlatform.android) {
-      // Delay to ensure widget is fully mounted and context is ready
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _initializeAndroidTexturePreview();
-        }
+      CameraStateNotifier.instance.addReadyCallback(_handleNativeCameraReady);
+      setState(() {
+        _isInitializing = true;
+        _initError = null;
       });
     } else {
       // Camera is pre-warmed, set as initialized immediately for iOS
@@ -88,6 +100,10 @@ class _NosmaiCameraPreviewState extends State<NosmaiCameraPreview>
   @override
   void dispose() {
     widget.controller?._detach();
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      CameraStateNotifier.instance
+          .removeReadyCallback(_handleNativeCameraReady);
+    }
 
     WidgetsBinding.instance.removeObserver(this);
 
@@ -404,22 +420,6 @@ class _NosmaiCameraPreviewState extends State<NosmaiCameraPreview>
     }
 
     return deviceType;
-  }
-
-  Future<void> _initializeAndroidTexturePreview() async {
-    // Migrate to AndroidView path: just mark initialized after small delay
-    setState(() {
-      _isInitializing = true;
-      _initError = null;
-    });
-    await Future.delayed(const Duration(milliseconds: 50));
-    if (mounted) {
-      setState(() {
-        _isInitialized = true;
-        _isInitializing = false;
-      });
-    }
-    widget.onInitialized?.call();
   }
 
   Size _resolveAndroidPreviewSize(

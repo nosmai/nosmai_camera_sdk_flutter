@@ -134,8 +134,6 @@ class NosmaiFlutter {
   static Future<bool> initialize(String licenseKey) async {
     final instance = NosmaiFlutter.instance;
 
-    _debugPrintInitializationNotice();
-
     // Reset instance state if needed
     if (instance._isDisposed) {
       instance._isDisposed = false;
@@ -427,7 +425,10 @@ class NosmaiFlutter {
     }
   }
 
-  /// Get list of local .nosmai filters
+  /// Get production local .nosmai filters.
+  ///
+  /// Production filters should use the manifest-based structure:
+  /// `assets/nosmai_filters/{filter_name}/`.
   ///
   /// [forceRefresh] - If true, clears the cache and reloads filters from disk
   Future<List<NosmaiFilter>> getLocalFilters(
@@ -444,15 +445,15 @@ class NosmaiFlutter {
               NosmaiFilter.fromMap(Map<String, dynamic>.from(filter)))
           .toList();
 
-      // Check for old filter structure if no filters found
+      // Show guidance when only debug-style loose filters are bundled.
       if (filterList.isEmpty) {
-        await _checkAndWarnOldFilterStructure();
+        await _checkAndWarnDebugFilterStructure();
       }
 
       return filterList;
     } on PlatformException catch (e) {
-      // Check for old filter structure on error
-      await _checkAndWarnOldFilterStructure();
+      // Show guidance when only debug-style loose filters are bundled.
+      await _checkAndWarnDebugFilterStructure();
 
       throw NosmaiError.filter(
         type: _parseErrorType(e.code),
@@ -462,7 +463,7 @@ class NosmaiFlutter {
     }
   }
 
-  /// Get all local .nosmai filters grouped by filterType.
+  /// Get all production local .nosmai filters grouped by filterType.
   ///
   /// Keys are usually `filter`, `effect`, `background`, and `beauty_effect`.
   Future<Map<String, List<NosmaiFilter>>> getAllLocalFilters(
@@ -492,6 +493,10 @@ class NosmaiFlutter {
   }
 
   /// Development-only discovery for bundled debug .nosmai filters.
+  ///
+  /// This is useful while testing loose `.nosmai` assets, usually under
+  /// `assets/filters/`. It does not require the production manifest/preview
+  /// folder structure.
   ///
   /// Pass `type: null` to receive all debug filters. Production apps should use
   /// [getLocalFilters], [getLocalEffects], [getLocalBackgrounds],
@@ -1013,6 +1018,15 @@ class NosmaiFlutter {
     await NosmaiFlutterPlatform.instance.applySharpening(level);
   }
 
+  /// Apply teeth whitening filter.
+  ///
+  /// [intensity] ranges 0.0 (off) to 1.0 (full). Uses MediaPipe inner-lip
+  /// landmarks. Pass 0.0 to remove the effect.
+  Future<void> applyTeethWhitening(double intensity) async {
+    _checkInitialized();
+    await NosmaiFlutterPlatform.instance.applyTeethWhitening(intensity);
+  }
+
   /// Apply grayscale filter
   Future<void> applyGrayscaleFilter() async {
     _checkInitialized();
@@ -1166,6 +1180,26 @@ class NosmaiFlutter {
   }
 
   /// Clear/disable background segmentation
+  Future<bool> clearBackgroundSegmentation() async {
+    _checkInitialized();
+    try {
+      return await NosmaiFlutterPlatform.instance.clearBackgroundSegmentation();
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to clear background segmentation',
+        details: e.details?.toString(),
+      );
+    } catch (e) {
+      _errorController?.add(NosmaiError.general(
+        type: NosmaiErrorType.platformError,
+        message: 'Failed to clear background segmentation',
+        details: e.toString(),
+        originalError: e,
+      ));
+      return false;
+    }
+  }
 
   // Lipstick Methods
 
@@ -2122,89 +2156,55 @@ class NosmaiFlutter {
     });
   }
 
-  /// Check if old filter structure exists and print warning
-  Future<void> _checkAndWarnOldFilterStructure() async {
+  /// Check if debug filter assets exist and print guidance.
+  Future<void> _checkAndWarnDebugFilterStructure() async {
     try {
-      final hasOldFilters = await _hasOldFilterStructure();
-      if (hasOldFilters) {
-        _debugPrintOldFilterStructureWarning();
+      final hasDebugFilters = await _hasDebugFilterStructure();
+      if (hasDebugFilters) {
+        _debugPrintDebugFilterStructureGuidance();
       }
     } catch (e) {
-      // Silently ignore errors in checking old structure
+      // Silently ignore errors while checking optional debug assets.
     }
   }
 
-  /// Check if old "assets/filters/" structure exists with .nosmai files
-  Future<bool> _hasOldFilterStructure() async {
+  /// Check if "assets/filters/" contains loose .nosmai debug files.
+  Future<bool> _hasDebugFilterStructure() async {
     try {
       final manifestContent =
           await PlatformAssetBundle().loadString('AssetManifest.json');
       final Map<String, dynamic> manifestMap = Map<String, dynamic>.from(
           const JsonCodec().decode(manifestContent) as Map);
 
-      // Check if any asset starts with 'assets/filters/' and ends with '.nosmai'
-      final hasOldFilters = manifestMap.keys.any((String key) =>
+      // Check if any asset starts with 'assets/filters/' and ends with '.nosmai'.
+      final hasDebugFilters = manifestMap.keys.any((String key) =>
           key.startsWith('assets/filters/') && key.endsWith('.nosmai'));
 
-      return hasOldFilters;
+      return hasDebugFilters;
     } catch (e) {
       return false;
     }
   }
 
-  static void _debugPrintInitializationNotice() {
+  static void _debugPrintDebugFilterStructureGuidance() {
     if (kReleaseMode) return;
     debugPrint('''
 ╔════════════════════════════════════════════════════════════════════════╗
-║                   🎬 Nosmai SDK Initialization                        ║
+║                    ⚠️  DEBUG FILTER STRUCTURE DETECTED                ║
 ╠════════════════════════════════════════════════════════════════════════╣
 ║                                                                        ║
-║  ⚠️  IMPORTANT NOTICE - Filter Structure Updated                      ║
+║  Filters were found in "assets/filters/".                             ║
 ║                                                                        ║
-║  📢 The old "assets/filters/" structure has been DEPRECATED           ║
+║  This path is supported by getDebugFilters() for development/testing. ║
+║  Production filter listing uses the manifest-based structure below.   ║
 ║                                                                        ║
-║  ✅ New filter structure:                                             ║
-║     assets/nosmai_filters/{filter_name}/                              ║
-║       ├── {filter_name}_manifest.json                                 ║
-║       ├── {filter_name}_preview.png                                   ║
-║       └── {filter_name}.nosmai                                        ║
-║                                                                        ║
-║  🌐 Download new filters from Nosmai Official Assets Store:           ║
-║     👉 https://effects.nosmai.com/assets-store/filters                ║
-║                                                                        ║
-║  📖 Please update your project filters to the new format              ║
-║     for optimal performance and compatibility.                        ║
-║                                                                        ║
-╚════════════════════════════════════════════════════════════════════════╝
-''');
-  }
-
-  static void _debugPrintOldFilterStructureWarning() {
-    if (kReleaseMode) return;
-    debugPrint('''
-╔════════════════════════════════════════════════════════════════════════╗
-║                    ⚠️  OLD FILTER STRUCTURE DETECTED                  ║
-╠════════════════════════════════════════════════════════════════════════╣
-║                                                                        ║
-║  🚨 CRITICAL: Old filters found in "assets/filters/" directory!       ║
-║                                                                        ║
-║  ❌ The "assets/filters/" structure is now DEPRECATED and will not    ║
-║     work with the current version of Nosmai SDK.                      ║
-║                                                                        ║
-║  📢 ACTION REQUIRED:                                                  ║
-║     1. Remove all filters from "assets/filters/" directory            ║
-║     2. Download new filters from Nosmai Official Assets Store         ║
-║     3. Place them in the new structure:                               ║
+║  Production structure:                                                ║
 ║        assets/nosmai_filters/{filter_name}/                           ║
 ║          ├── {filter_name}_manifest.json                              ║
 ║          ├── {filter_name}_preview.png                                ║
 ║          └── {filter_name}.nosmai                                     ║
 ║                                                                        ║
-║  🌐 Download new filters here:                                        ║
-║     👉 https://effects.nosmai.com/assets-store/filters                ║
-║                                                                        ║
-║  ℹ️  Your app will not load any filters until you update to the        ║
-║     new structure.                                                    ║
+║  Use getDebugFilters() when intentionally testing loose .nosmai files.║
 ║                                                                        ║
 ╚════════════════════════════════════════════════════════════════════════╝
 ''');

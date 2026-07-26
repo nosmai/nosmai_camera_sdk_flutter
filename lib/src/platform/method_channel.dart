@@ -703,6 +703,17 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   }
 
   @override
+  Future<void> applyTeethWhitening(double intensity) async {
+    try {
+      await methodChannel.invokeMethod('applyTeethWhitening', {
+        'intensity': intensity,
+      });
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
   Future<void> applyGrayscaleFilter() async {
     try {
       await methodChannel.invokeMethod('applyGrayscaleFilter');
@@ -985,6 +996,17 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
     try {
       final result = await methodChannel.invokeMethod<bool>(
           'setBackgroundSegmentation', config.toMap());
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> clearBackgroundSegmentation() async {
+    try {
+      final result =
+          await methodChannel.invokeMethod<bool>('clearBackgroundSegmentation');
       return result ?? false;
     } catch (e) {
       return false;
