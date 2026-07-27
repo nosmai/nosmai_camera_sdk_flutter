@@ -136,6 +136,7 @@ typedef NS_ENUM(NSInteger, NosmaiFilterType) {
 @interface NosmaiCloudFilterRequestOptions : NSObject <NSCopying>
 @property(nonatomic, assign) NSInteger page;
 @property(nonatomic, assign) NSInteger limit;
+/// Optional cloud category: effects, filter, bg, beauty_effect. Nil fetches all.
 @property(nonatomic, copy, nullable) NSString* filterType;
 @property(nonatomic, assign) BOOL fetchAllPages;
 @property(nonatomic, assign) BOOL cleanupRemovedFilters;
@@ -379,19 +380,6 @@ typedef NS_ENUM(NSInteger, NosmaiFilterType) {
 - (void)applyEffectInfo:(NosmaiFilterInfo*)filter
              completion:(nullable void (^)(BOOL success,
                                            NSError* _Nullable error))completion;
-
-/**
- * Download a cloud filter
- *
- * @param filterId The filter ID to download
- * @param progressBlock Optional progress callback (0.0 to 1.0)
- * @param completion Completion callback with success status and local path
- */
-- (void)downloadCloudFilter:(NSString*)filterId
-                   progress:(nullable void (^)(float progress))progressBlock
-                 completion:(void (^)(BOOL success,
-                                      NSString* _Nullable localPath,
-                                      NSError* _Nullable error))completion;
 
 #pragma mark - Cloud Filters
 
@@ -723,8 +711,8 @@ typedef NS_ENUM(NSInteger, NosmaiFilterType) {
  *                 - pixelBuffer: Processed video frame with applied effects
  *                 - timestamp: Frame timestamp in seconds
  */
-- (void)setCVPixelBufferCallback:(void (^)(CVPixelBufferRef pixelBuffer,
-                                           double timestamp))callback;
+- (void)setCVPixelBufferCallback:
+    (nullable void (^)(CVPixelBufferRef pixelBuffer, double timestamp))callback;
 
 #pragma mark - Cleanup
 

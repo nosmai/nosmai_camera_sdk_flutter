@@ -59,6 +59,7 @@ class _NosmaiCameraPreviewState extends State<NosmaiCameraPreview>
   static int _viewCounter = 0;
   late final String _viewKey;
   bool _notifiedInitialized = false;
+  bool _iosPreviewStartRequested = false;
 
   void _handleNativeCameraReady() {
     if (!mounted || _notifiedInitialized) return;
@@ -90,15 +91,46 @@ class _NosmaiCameraPreviewState extends State<NosmaiCameraPreview>
         _initError = null;
       });
     } else {
-      // Camera is pre-warmed, set as initialized immediately for iOS
-      _isInitialized = true;
-      _isInitializing = false;
+      _isInitializing = true;
+      _isInitialized = false;
+    }
+  }
+
+  Future<void> _handleIOSPlatformViewCreated(int viewId) async {
+    if (!mounted || _iosPreviewStartRequested) return;
+    _iosPreviewStartRequested = true;
+
+    try {
+      // The native preview must exist before attaching the SDK render surface.
+      await _nosmaiFlutter.reinitializePreview();
+      if (!_nosmaiFlutter.isProcessing) {
+        await _nosmaiFlutter.startProcessing();
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _isInitialized = true;
+        _isInitializing = false;
+        _initError = null;
+      });
       widget.onInitialized?.call();
+    } catch (error) {
+      _iosPreviewStartRequested = false;
+      if (!mounted) return;
+
+      final message = 'Failed to start camera preview: $error';
+      setState(() {
+        _isInitialized = false;
+        _isInitializing = false;
+        _initError = message;
+      });
+      widget.onError?.call(message);
     }
   }
 
   @override
   void dispose() {
+    _iosPreviewStartRequested = false;
     widget.controller?._detach();
     if (defaultTargetPlatform == TargetPlatform.android) {
       CameraStateNotifier.instance
@@ -106,11 +138,6 @@ class _NosmaiCameraPreviewState extends State<NosmaiCameraPreview>
     }
 
     WidgetsBinding.instance.removeObserver(this);
-
-    if (defaultTargetPlatform != TargetPlatform.android) {
-      _nosmaiFlutter.stopProcessing().catchError((_) {});
-      _cleanupOnDispose();
-    }
 
     super.dispose();
   }
@@ -129,8 +156,7 @@ class _NosmaiCameraPreviewState extends State<NosmaiCameraPreview>
         _resumeCamera();
         break;
       case AppLifecycleState.detached:
-        // App is being terminated - cleanup camera
-        _cleanupOnDispose();
+        // Native PlatformView disposal owns final camera cleanup.
         break;
       default:
         break;
@@ -219,21 +245,6 @@ class _NosmaiCameraPreviewState extends State<NosmaiCameraPreview>
           _isInitializing = false;
         });
       }
-    }
-  }
-
-  /// Cleanup camera view on dispose
-  void _cleanupOnDispose() {
-    try {
-      // On Android: prefer soft-detach (stop camera feed) and keep GL/render surface intact
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        _nosmaiFlutter.detachCameraView().catchError((_) {});
-      } else {
-        // iOS path unchanged
-        _nosmaiFlutter.detachCameraView().catchError((_) {});
-      }
-    } catch (e) {
-      // Ignore disposal errors
     }
   }
 
@@ -345,37 +356,35 @@ class _NosmaiCameraPreviewState extends State<NosmaiCameraPreview>
       );
     }
 
-    // Show camera preview - force full screen dimensions including notch and bottom
     final mediaQuery = MediaQuery.of(context);
-    final screenSize = mediaQuery.size;
     final padding = mediaQuery.padding;
 
-    // Use device screen bounds directly for full-screen coverage
-    final screenWidth = screenSize.width;
-    final screenHeight = screenSize.height;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final mediaSize = mediaQuery.size;
+        final maxWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : mediaSize.width;
+        final maxHeight = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : mediaSize.height;
+        final previewWidth =
+            (widget.width ?? maxWidth).clamp(0.0, maxWidth).toDouble();
+        final previewHeight =
+            (widget.height ?? maxHeight).clamp(0.0, maxHeight).toDouble();
 
-    return MediaQuery.removePadding(
-      context: context,
-      removeTop: true,
-      removeBottom: true,
-      removeLeft: true,
-      removeRight: true,
-      child: ClipRect(
-        child: OverflowBox(
-          minWidth: screenWidth,
-          maxWidth: screenWidth,
-          minHeight: screenHeight,
-          maxHeight: screenHeight,
-          child: SizedBox(
-            width: screenWidth,
-            height: screenHeight,
+        return SizedBox(
+          width: previewWidth,
+          height: previewHeight,
+          child: ClipRect(
             child: UiKitView(
-              key: ValueKey(_viewKey), // Unique key for this view instance
+              key: ValueKey(_viewKey),
               viewType: 'nosmai_camera_preview',
               layoutDirection: TextDirection.ltr,
+              onPlatformViewCreated: _handleIOSPlatformViewCreated,
               creationParams: <String, dynamic>{
-                'width': screenWidth,
-                'height': screenHeight,
+                'width': previewWidth,
+                'height': previewHeight,
                 'deviceType': _getDeviceType(),
                 'safeAreaTop': padding.top,
                 'safeAreaBottom': padding.bottom,
@@ -383,8 +392,8 @@ class _NosmaiCameraPreviewState extends State<NosmaiCameraPreview>
               creationParamsCodec: const StandardMessageCodec(),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 

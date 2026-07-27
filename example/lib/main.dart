@@ -271,7 +271,18 @@ class _HomePageState extends State<HomePage> {
             'NOSMAI-941603cfbc98844ebfa3d970778dd92e6e2df8879aacc0be';
         const iosKey =
             'NOSMAI-0b00d2cd8ea9d6f147ac71a48b99920c8d5e09f89896b227';
-        await NosmaiFlutter.initialize(Platform.isIOS ? iosKey : androidKey);
+        final initialized = await NosmaiFlutter.initialize(
+            Platform.isIOS ? iosKey : androidKey);
+        if (!initialized) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Nosmai SDK initialization failed.'),
+              ),
+            );
+          }
+          return;
+        }
       }
 
       if (cameraPermission.isGranted && context.mounted) {

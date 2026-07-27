@@ -44,7 +44,9 @@ mixin NosmaiCameraLifecycleMixin<T extends StatefulWidget> on State<T> {
 
   @override
   void dispose() {
-    _cleanupOnDispose();
+    // NosmaiCameraPreview's native PlatformView owns final disposal. Starting
+    // another async global cleanup here can stop a newly-created preview.
+    _isScreenActive = false;
     super.dispose();
   }
 
@@ -61,38 +63,14 @@ mixin NosmaiCameraLifecycleMixin<T extends StatefulWidget> on State<T> {
     _isScreenActive = false;
 
     try {
-      // Detach camera view gracefully
       if (_nosmaiFlutter.isInitialized) {
-        await _nosmaiFlutter.detachCameraView();
-
-        // Stop processing if still active
         if (_nosmaiFlutter.isProcessing) {
           await _nosmaiFlutter.stopProcessing();
         }
+        await _nosmaiFlutter.detachCameraView();
       }
     } catch (e) {
       // Ignore cleanup errors
-    }
-  }
-
-  /// Cleanup when screen is disposed
-  void _cleanupOnDispose() async {
-    if (!_isScreenActive) return;
-
-    _isScreenActive = false;
-
-    try {
-      // Detach camera view gracefully
-      if (_nosmaiFlutter.isInitialized) {
-        await _nosmaiFlutter.detachCameraView();
-
-        // Stop processing if still active
-        if (_nosmaiFlutter.isProcessing) {
-          await _nosmaiFlutter.stopProcessing();
-        }
-      }
-    } catch (e) {
-      // Ignore disposal errors
     }
   }
 

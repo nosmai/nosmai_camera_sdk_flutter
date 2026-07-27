@@ -1,3 +1,11 @@
+## 3.0.6
+- Fixed iOS preview retention and stale-view camera cleanup.
+- Fixed iOS cloud filter type and pagination parity.
+- Propagated native platform failures instead of returning silent defaults.
+- Bundled the Android SDK dependency and removed source-repository coupling.
+- Added iOS privacy manifest packaging and synchronized pod/package versions.
+- Added package tests and publish exclusions.
+
 ## 3.0.5
 - **IMPROVED**: Enhanced rendering engine for better performance and smoother visual output
 

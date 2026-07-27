@@ -1,0 +1,6 @@
+/coverage/
+/LOCAL_FILTERS_IMPROVEMENTS.md
+/.dart_tool/
+/build/
+/ios/Framework/nosmai.framework/
+**/.DS_Store

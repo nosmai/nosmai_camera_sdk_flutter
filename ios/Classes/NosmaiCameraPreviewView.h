@@ -5,6 +5,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface NosmaiCameraPreviewView : NSObject <FlutterPlatformView>
 
++ (BOOL)reattachActivePreviewIfReady;
++ (BOOL)detachActivePreview;
+
 - (instancetype)initWithFrame:(CGRect)frame
                viewIdentifier:(int64_t)viewId
                     arguments:(id _Nullable)args

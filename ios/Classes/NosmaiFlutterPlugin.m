@@ -16,7 +16,6 @@
 
 @interface NosmaiFlutterPlugin() <NosmaiDelegate, NosmaiCameraDelegate, NosmaiEffectsDelegate>
 @property(nonatomic, strong) FlutterMethodChannel* channel;
-@property(nonatomic, strong) UIView* previewView;
 @property(nonatomic, assign) BOOL isInitialized;
 @property(nonatomic, assign) BOOL isRecording;
 @property(nonatomic, strong) NSTimer* recordingProgressTimer;
@@ -418,6 +417,7 @@
         [[NosmaiCore shared].effects setDelegate:strongSelf];
 
         [[NosmaiSDK sharedInstance] setDelegate:strongSelf];
+        [NosmaiCameraPreviewView reattachActivePreviewIfReady];
 
         result(@YES);
       } else {
@@ -487,8 +487,6 @@
     // sessionPreset = AVCaptureSessionPreset1280x720;
   // }
   
-  NSDate *startTime = [NSDate date];
-  
   @try {
     NosmaiCameraConfig *config = [[NosmaiCameraConfig alloc] init];
     config.position = cameraPosition;
@@ -499,12 +497,9 @@
     [[NosmaiCore shared].camera updateConfiguration:config];
     [[NosmaiCore shared].camera setDelegate:self];
     
-    NSTimeInterval configTime = [[NSDate date] timeIntervalSinceDate:startTime];
-    
     result(nil);
     
   } @catch (NSException *exception) {
-    NSTimeInterval configTime = [[NSDate date] timeIntervalSinceDate:startTime];
     result([FlutterError errorWithCode:@"CAMERA_CONFIG_ERROR"
                                message:exception.reason
                                details:exception.userInfo]);
@@ -521,22 +516,18 @@
     return;
   }
   
-  NSDate *startTime = [NSDate date];
-  
   @try {
     BOOL success = [[NosmaiCore shared].camera startCapture];
     if (success) {
       [[NosmaiSDK sharedInstance] startProcessing];
-      NSTimeInterval processingTime = [[NSDate date] timeIntervalSinceDate:startTime];
+      [NosmaiCameraPreviewView reattachActivePreviewIfReady];
       result(nil);
     } else {
-      NSTimeInterval processingTime = [[NSDate date] timeIntervalSinceDate:startTime];
       result([FlutterError errorWithCode:@"CAMERA_START_ERROR"
                                  message:@"Failed to start camera capture"
                                  details:nil]);
     }
   } @catch (NSException *exception) {
-    NSTimeInterval processingTime = [[NSDate date] timeIntervalSinceDate:startTime];
     result([FlutterError errorWithCode:@"PROCESSING_START_ERROR"
                                message:exception.reason
                                details:exception.userInfo]);
@@ -1868,21 +1859,16 @@
 
 - (void)handleDetachCameraView:(FlutterMethodCall*)call result:(FlutterResult)result {
   @try {
-  if (self.isInitialized) {
-    dispatch_semaphore_wait(self.cameraStateSemaphore, DISPATCH_TIME_FOREVER);
+    if (self.isInitialized) {
+      dispatch_semaphore_wait(self.cameraStateSemaphore, DISPATCH_TIME_FOREVER);
 
-    NosmaiCore* core = [NosmaiCore shared];
-    if (core && core.isInitialized && self.isCameraAttached) {
-      [core.camera detachFromView];
+      BOOL detached = [NosmaiCameraPreviewView detachActivePreview];
       self.isCameraAttached = NO;
-
-      // Ensure SDK releases the current preview surface so stale frames
-      // are not reused when we reattach on the next navigation.
       [[NosmaiSDK sharedInstance] setPreviewView:nil];
 
-      [self.channel invokeMethod:@"onCameraDetached" arguments:nil];
-    }
-      
+      if (detached) {
+        [self.channel invokeMethod:@"onCameraDetached" arguments:nil];
+      }
       dispatch_semaphore_signal(self.cameraStateSemaphore);
     }
     result(nil);
@@ -1903,17 +1889,8 @@
   }
   
   @try {
-    if (self.previewView) {
-      
-      [[NosmaiSDK sharedInstance] setPreviewView:nil];
-      
-      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [[NosmaiSDK sharedInstance] setPreviewView:self.previewView];
-        result(nil);
-      });
-    } else {
-      result(nil);
-    }
+    [NosmaiCameraPreviewView reattachActivePreviewIfReady];
+    result(nil);
   } @catch (NSException *exception) {
     result([FlutterError errorWithCode:@"REINIT_PREVIEW_ERROR"
                                message:exception.reason
@@ -1933,10 +1910,7 @@
   }
   
   @try {
-    if (self.previewView) {
-      [[NosmaiSDK sharedInstance] setPreviewView:self.previewView];
-    } else {
-    }
+    [NosmaiCameraPreviewView reattachActivePreviewIfReady];
     result(nil);
   } @catch (NSException *exception) {
     result([FlutterError errorWithCode:@"SET_PREVIEW_ERROR"
@@ -2421,15 +2395,15 @@
     NSArray<NSDictionary *> *cloudFilters = nil;
     NSDictionary *paginationInfo = nil;
 
-    // Check if NosmaiSDK supports the new paginated method
-    if (page != nil && [[NosmaiSDK sharedInstance] respondsToSelector:@selector(getCloudFiltersWithOptions:)]) {
-      // Use new paginated API
+    // The options API must also be used for type-only and fetch-all requests.
+    // Falling back merely because page is absent drops filterType on iOS.
+    if ([[NosmaiSDK sharedInstance] respondsToSelector:@selector(getCloudFiltersWithOptions:)]) {
       NosmaiCloudFilterRequestOptions *options = [NosmaiCloudFilterRequestOptions defaultOptions];
       if (filterType) {
-        options.filterType = filterType;
+        options.filterType = [self normalizeCloudFilterTypeForRequest:filterType];
       }
-      options.page = [page integerValue];
-      options.limit = limit ? [limit integerValue] : 20;
+      options.page = page ? MAX(1, [page integerValue]) : 1;
+      options.limit = limit ? MAX(1, [limit integerValue]) : 20;
       options.fetchAllPages = fetchAllPages;
 
       NSDictionary *paginatedResult = [[NosmaiSDK sharedInstance] getCloudFiltersWithOptions:options];
@@ -2511,13 +2485,28 @@
         enhancedFilter[@"type"] = @"cloud";
 
         NSString *filterTypeValue = @"effect";
-        NSString *filterCategory = filter[@"filterCategory"];
-        if (filterCategory && [filterCategory isKindOfClass:[NSString class]]) {
-          if ([filterCategory isEqualToString:@"cloud-filters"] || [filterCategory isEqualToString:@"fx-and-filters"]) {
-            filterTypeValue = @"filter";
-          } else if ([filterCategory isEqualToString:@"beauty-effects"] || [filterCategory isEqualToString:@"special-effects"]) {
-            filterTypeValue = @"effect";
-          }
+        NSString *rawType = [filter[@"filterType"] isKindOfClass:[NSString class]]
+            ? [filter[@"filterType"] lowercaseString]
+            : nil;
+        NSString *filterCategory =
+            [filter[@"filterCategory"] isKindOfClass:[NSString class]]
+                ? [filter[@"filterCategory"] lowercaseString]
+                : nil;
+        NSString *typeSource = rawType.length > 0 ? rawType : filterCategory;
+
+        if ([typeSource isEqualToString:@"filter"] ||
+            [typeSource isEqualToString:@"filters"] ||
+            [typeSource isEqualToString:@"cloud-filters"] ||
+            [typeSource isEqualToString:@"fx-and-filters"]) {
+          filterTypeValue = @"filter";
+        } else if ([typeSource isEqualToString:@"background"] ||
+                   [typeSource isEqualToString:@"backgrounds"] ||
+                   [typeSource isEqualToString:@"bg"]) {
+          filterTypeValue = @"background";
+        } else if ([typeSource isEqualToString:@"beauty_effect"] ||
+                   [typeSource isEqualToString:@"beauty-effect"] ||
+                   [typeSource isEqualToString:@"beauty-effects"]) {
+          filterTypeValue = @"beauty_effect";
         }
         enhancedFilter[@"filterType"] = filterTypeValue;
 
@@ -2574,6 +2563,49 @@
       });
     }
   });
+}
+
+- (nullable NSString *)normalizeCloudFilterTypeForRequest:(id)rawType {
+  if (![rawType isKindOfClass:[NSString class]]) {
+    return nil;
+  }
+
+  NSString *type = [(NSString *)rawType lowercaseString];
+  type = [type stringByTrimmingCharactersInSet:
+      [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  type = [type stringByReplacingOccurrencesOfString:@"_" withString:@"-"];
+
+  if (type.length == 0 || [type isEqualToString:@"all"]) {
+    return nil;
+  }
+  if ([type isEqualToString:@"effect"] ||
+      [type isEqualToString:@"effects"] ||
+      [type isEqualToString:@"special-effect"] ||
+      [type isEqualToString:@"special-effects"]) {
+    return @"effects";
+  }
+  if ([type isEqualToString:@"filter"] ||
+      [type isEqualToString:@"filters"] ||
+      [type isEqualToString:@"fx-and-filter"] ||
+      [type isEqualToString:@"fx-and-filters"] ||
+      [type isEqualToString:@"cloud-filter"] ||
+      [type isEqualToString:@"cloud-filters"]) {
+    return @"filter";
+  }
+  if ([type isEqualToString:@"background"] ||
+      [type isEqualToString:@"backgrounds"] ||
+      [type isEqualToString:@"bg"]) {
+    return @"bg";
+  }
+  if ([type isEqualToString:@"beauty"] ||
+      [type isEqualToString:@"beauty-effect"] ||
+      [type isEqualToString:@"beauty-effects"] ||
+      [type isEqualToString:@"beautyeffect"]) {
+    return @"beauty_effect";
+  }
+
+  return [(NSString *)rawType stringByTrimmingCharactersInSet:
+      [NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
 - (void)handleGetLocalFilters:(FlutterMethodCall*)call result:(FlutterResult)result {
@@ -2682,24 +2714,78 @@
     }
   }
 
-  @try {
-    NSArray<NSDictionary *> *allFilters = [self sanitizeFiltersForFlutter:[self getFlutterLocalFilters]];
-    NSMutableArray *debugFilters = [NSMutableArray array];
+  NosmaiFilterType nativeType = NosmaiFilterTypeUnknown;
+  if ([requestedType isEqualToString:@"filter"]) {
+    nativeType = NosmaiFilterTypeFilter;
+  } else if ([requestedType isEqualToString:@"effect"]) {
+    nativeType = NosmaiFilterTypeEffect;
+  } else if ([requestedType isEqualToString:@"beauty_effect"]) {
+    nativeType = NosmaiFilterTypeBeautyEffect;
+  } else if ([requestedType isEqualToString:@"background"]) {
+    nativeType = NosmaiFilterTypeBackground;
+  }
 
-    for (NSDictionary *filterInfo in allFilters) {
-      NSString *type = [self normalizeLocalFilterTypeForFlutter:filterInfo[@"filterType"]];
-      if (!requestedType || [type isEqualToString:requestedType]) {
+  void (^completion)(NSArray<NosmaiFilterInfo *> *, NSError *) =
+      ^(NSArray<NosmaiFilterInfo *> *filters, NSError *error) {
+    if (error) {
+      result([FlutterError errorWithCode:@"DEBUG_FILTER_LOAD_ERROR"
+                                 message:error.localizedDescription ?: @"Error loading debug filters"
+                                 details:error.userInfo]);
+      return;
+    }
+
+    @try {
+      NSMutableArray<NSDictionary *> *rawFilters =
+          [NSMutableArray arrayWithCapacity:filters.count];
+
+      for (NosmaiFilterInfo *filterInfo in filters) {
+        NSMutableDictionary *debugInfo =
+            [[filterInfo dictionaryRepresentation] mutableCopy];
+        if (!debugInfo) {
+          debugInfo = [NSMutableDictionary dictionary];
+        }
+
+        NSString *path = filterInfo.path;
+        if (path.length > 0) {
+          debugInfo[@"path"] = path;
+        }
+        debugInfo[@"filterType"] =
+            [self normalizeLocalFilterTypeForFlutter:
+                (filterInfo.typeKey ?: debugInfo[@"filterType"])];
+        debugInfo[@"type"] = @"local";
+        debugInfo[@"isDownloaded"] = @YES;
+        [rawFilters addObject:[debugInfo copy]];
+      }
+
+      NSArray<NSDictionary *> *sanitizedFilters =
+          [self sanitizeFiltersForFlutter:rawFilters];
+      NSMutableArray<NSDictionary *> *debugFilters =
+          [NSMutableArray arrayWithCapacity:sanitizedFilters.count];
+      for (NSDictionary *filterInfo in sanitizedFilters) {
         NSMutableDictionary *debugInfo = [filterInfo mutableCopy];
-        debugInfo[@"filterType"] = type;
         debugInfo[@"debug"] = @YES;
-        if (debugInfo[@"path"] && !debugInfo[@"effectPath"]) {
-          debugInfo[@"effectPath"] = debugInfo[@"path"];
+        NSString *path = debugInfo[@"path"];
+        if (path.length > 0) {
+          debugInfo[@"effectPath"] = path;
         }
         [debugFilters addObject:[debugInfo copy]];
       }
-    }
 
-    result(debugFilters);
+      result([debugFilters copy]);
+    } @catch (NSException *exception) {
+      result([FlutterError errorWithCode:@"DEBUG_FILTER_LOAD_ERROR"
+                                 message:[NSString stringWithFormat:@"Error loading debug filters: %@", exception.reason]
+                                 details:exception.userInfo.description]);
+    }
+  };
+
+  @try {
+    NosmaiSDK *sdk = [NosmaiSDK sharedInstance];
+    if (requestedType) {
+      [sdk getDebugFiltersOfType:nativeType completion:completion];
+    } else {
+      [sdk getDebugFiltersWithCompletion:completion];
+    }
   } @catch (NSException *exception) {
     result([FlutterError errorWithCode:@"DEBUG_FILTER_LOAD_ERROR"
                                message:[NSString stringWithFormat:@"Error loading debug filters: %@", exception.reason]
@@ -3539,9 +3625,9 @@
 
     if (isValid && [status isEqualToString:@"VALID"]) {
       statusString = @"valid";
-    } else if ([status rangeOfString:@"EXPIRED" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+    } else if ([status caseInsensitiveCompare:@"EXPIRED"] == NSOrderedSame) {
       statusString = @"expired";
-    } else if (!isValid) {
+    } else if ([status caseInsensitiveCompare:@"INVALID"] == NSOrderedSame) {
       statusString = @"invalid";
     }
 

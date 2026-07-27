@@ -81,7 +81,7 @@ await nosmai.applyBrightnessFilter(0.2);  // -1.0 to 1.0
 await nosmai.applyContrastFilter(1.2);    // 0.0 to 4.0
 
 // Apply effects
-await nosmai.applyFilter('path/to/effect.nosmai');
+await nosmai.applyEffect('path/to/effect.nosmai');
 
 // Reset all filters
 await nosmai.removeAllFilters();

@@ -1,4 +1,4 @@
-package com.nosmai.nosmai_camera_sdk
+package com.nosmai.nosmai_flutter
 
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -22,6 +22,6 @@ internal class NosmaiFlutterPluginTest {
     val mockResult: MethodChannel.Result = Mockito.mock(MethodChannel.Result::class.java)
     plugin.onMethodCall(call, mockResult)
 
-    Mockito.verify(mockResult).success("Android " + android.os.Build.VERSION.RELEASE)
+    Mockito.verify(mockResult).success("Android")
   }
 }

@@ -20,14 +20,14 @@ discovery.
 
 | Platform | Status |
 |----------|--------|
-| iOS      | Supported, iOS 14.0+ |
+| iOS      | Supported, iOS 15.0+ |
 | Android  | Supported, API 21+ |
 
 ## Installation
 
 ```yaml
 dependencies:
-  nosmai_camera_sdk: ^3.0.5
+  nosmai_camera_sdk: ^3.0.6
 ```
 
 ## Setup
@@ -37,7 +37,7 @@ dependencies:
 Update `ios/Podfile`:
 
 ```ruby
-platform :ios, '14.0'
+platform :ios, '15.0'
 
 target 'Runner' do
   use_frameworks! :linkage => :static
@@ -62,26 +62,9 @@ Add permissions to `ios/Runner/Info.plist`:
 
 ### Android
 
-For a consuming app, place the Nosmai Android SDK AAR in
-`android/app/libs/nosmai-release.aar`, then add the local AAR repository:
-
-```gradle
-allprojects {
-  repositories {
-    google()
-    mavenCentral()
-    flatDir { dirs "${rootProject.projectDir}/app/libs" }
-  }
-}
-```
-
-Add the dependency in `android/app/build.gradle`:
-
-```gradle
-dependencies {
-  implementation files('libs/nosmai-release.aar')
-}
-```
+The Android SDK AAR is bundled with the plugin. Consuming apps do not need to
+copy or declare the AAR separately. The current native SDK supports ARM64
+Android devices (`arm64-v8a`).
 
 Add permissions to `android/app/src/main/AndroidManifest.xml`:
 
@@ -91,10 +74,6 @@ Add permissions to `android/app/src/main/AndroidManifest.xml`:
 <uses-permission android:name="android.permission.INTERNET"/>
 <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
 ```
-
-When running the plugin example from this repository, the native SDK may already
-be linked directly by the example project, so a separate AAR copy is not needed
-for local development.
 
 ## Basic Usage
 
@@ -123,20 +102,16 @@ class CameraScreen extends StatelessWidget {
 
 ## Applying Filters
 
-Use `applyFilter` for regular filter/LUT `.nosmai` files. This preserves AR,
-beauty, and background state.
+Use `applyEffect` for every external `.nosmai` package. The package manifest
+routes `filter`, `effect`, `beauty_effect`, and `background` to the correct
+native render slot.
 
 ```dart
 final nosmai = NosmaiFlutter.instance;
-await nosmai.applyFilter(filter.path);
+await nosmai.applyEffect(filter.path);
 ```
 
-Use `applyEffect` for AR effects such as face masks, 3D overlays, and effects
-that need their own render pipeline.
-
-```dart
-await nosmai.applyEffect(effect.path);
-```
+`applyFilter` remains available only as a legacy compatibility alias.
 
 Clear specific layers when needed:
 
@@ -210,6 +185,10 @@ final page = await nosmai.getCloudFilters(
   limit: 20,
 );
 
+final beautyEffects = await nosmai.getCloudFilters(
+  filterType: NosmaiCloudFilterType.beautyEffect,
+);
+
 final pagination = nosmai.lastPaginationInfo;
 ```
 
@@ -219,7 +198,7 @@ Download and apply a cloud filter:
 final result = await nosmai.downloadCloudFilter(filter.id);
 final path = result['path'] as String?;
 if (path != null) {
-  await nosmai.applyFilter(path);
+  await nosmai.applyEffect(path);
 }
 ```
 

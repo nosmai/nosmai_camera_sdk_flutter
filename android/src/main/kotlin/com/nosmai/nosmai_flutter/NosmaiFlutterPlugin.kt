@@ -96,7 +96,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     private var oesReadySurfaceTexture: SurfaceTexture? = null
     private var oesReadyView: NosmaiPreviewView? = null
     private var oesListenersBoundView: NosmaiPreviewView? = null
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val backgroundExecutor: ExecutorService = Executors.newCachedThreadPool()
     private val pipelineStateListener = NosmaiEffects.PipelineStateListener { state ->
         runOnMain {
@@ -383,25 +383,29 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                     return object : PlatformView {
                         override fun getView(): android.view.View = container
                         override fun dispose() {
-                            try {
-                                stopCameraHelper(true)
-                            } catch (e: Throwable) {
+                            val ownsActivePreview = previewView === pv || platformContainer === container
+                            if (ownsActivePreview) {
+                                try {
+                                    stopCameraHelper(true)
+                                } catch (_: Throwable) {}
+                                try {
+                                    NosmaiSDK.stopProcessing()
+                                } catch (_: Throwable) {}
+                                try {
+                                    isProcessingActive = false
+                                    pendingStartProcessing = false
+                                    oesReadySurfaceTexture = null
+                                    oesReadyView = null
+                                    if (oesListenersBoundView === pv) {
+                                        oesListenersBoundView = null
+                                    }
+                                } catch (_: Throwable) {}
+                                try {
+                                    cleanupInProgress = false
+                                } catch (_: Throwable) {}
+                            } else {
+                                Log.i(TAG, "Ignoring stale PlatformView dispose for viewId=$viewId")
                             }
-                            try {
-                                NosmaiSDK.stopProcessing()
-                            } catch (_: Throwable) {}
-                            try {
-                                isProcessingActive = false
-                                pendingStartProcessing = false
-                                oesReadySurfaceTexture = null
-                                oesReadyView = null
-                                if (oesListenersBoundView === pv) {
-                                    oesListenersBoundView = null
-                                }
-                            } catch (_: Throwable) {}
-                            try {
-                                cleanupInProgress = false
-                            } catch (_: Throwable) {}
                             try {
                                 container.removeAllViews()
                                 if (previewView === pv) {
@@ -844,9 +848,9 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             com.nosmai.effect.internal.Nosmai.setLicenseStatusCallback { isValid, status ->
                 runOnMain {
                     val statusString = when {
-                        isValid && status == "VALID" -> "valid"
-                        status.contains("EXPIRED", ignoreCase = true) -> "expired"
-                        !isValid -> "invalid"
+                        isValid && status.equals("VALID", ignoreCase = true) -> "valid"
+                        status.equals("EXPIRED", ignoreCase = true) -> "expired"
+                        status.equals("INVALID", ignoreCase = true) -> "invalid"
                         else -> return@runOnMain
                     }
                     channel.invokeMethod("onLicenseStatusChanged", mapOf("status" to statusString))
@@ -1591,10 +1595,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         } else 0.0
     }
 
-    /**
-     * Helper function to execute beauty filter calls with license error tolerance
-     * ⚠️ For testing/development: Ignores license validation errors
-     */
+    /** Execute a beauty operation and preserve native license enforcement. */
     private inline fun executeBeautyFilter(
         filterName: String,
         operation: () -> Unit,
@@ -1605,13 +1606,13 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             Log.d(TAG, "$filterName applied successfully")
             result.success(null)
         } catch (licenseError: IllegalStateException) {
-            if (licenseError.message?.contains("license", ignoreCase = true) == true) {
-                Log.w(TAG, "⚠️ License validation skipped for $filterName (testing mode)")
-                result.success(null) // Return success despite license error
-            } else {
-                Log.e(TAG, "$filterName error: ${licenseError.message}", licenseError)
-                result.error("FILTER_ERROR", licenseError.message, null)
-            }
+            Log.e(TAG, "$filterName error: ${licenseError.message}", licenseError)
+            val code = if (licenseError.message?.contains(
+                    "license",
+                    ignoreCase = true
+                ) == true
+            ) "INVALID_LICENSE" else "FILTER_ERROR"
+            result.error(code, licenseError.message, null)
         } catch (t: Throwable) {
             Log.e(TAG, "$filterName error: ${t.message}", t)
             result.error("FILTER_ERROR", t.message, null)
@@ -2238,6 +2239,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             "effect", "effects", "special-effect", "special-effects" -> "effects"
             "filter", "filters", "fx-and-filter", "fx-and-filters", "cloud-filter", "cloud-filters" -> "filter"
             "background", "backgrounds", "bg" -> "bg"
+            "beauty", "beauty-effect", "beauty-effects", "beautyeffect" -> "beauty_effect"
             else -> normalized
         }
     }

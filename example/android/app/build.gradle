@@ -11,12 +11,12 @@ android {
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_1_8
-        targetCompatibility = JavaVersion.VERSION_1_8
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
     }
 
     kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_1_8
+        jvmTarget = JavaVersion.VERSION_11
     }
 
     defaultConfig {
@@ -41,13 +41,4 @@ android {
 
 flutter {
     source = "../.."
-}
-
-
-dependencies {
-    // DEV-ONLY (development phase): use the source-linked SDK module (see
-    // settings.gradle) so SDK changes apply without rebuilding the .aar.
-    // TO REVERT: uncomment the .aar line and comment out project(':nosmai').
-    // implementation files('libs/nosmai-release.aar')
-    implementation project(':nosmai')
 }

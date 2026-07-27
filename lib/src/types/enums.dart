@@ -89,7 +89,10 @@ enum NosmaiCloudFilterType {
   filter('filter'),
 
   /// Interactive background filters
-  background('bg');
+  background('bg'),
+
+  /// Beauty packages such as makeup and face beauty effects
+  beautyEffect('beauty_effects');
 
   final String apiValue;
   const NosmaiCloudFilterType(this.apiValue);

@@ -2,7 +2,7 @@ PODS:
   - Flutter (1.0.0)
   - integration_test (0.0.1):
     - Flutter
-  - nosmai_camera_sdk (2.0.7):
+  - nosmai_camera_sdk (3.0.6):
     - Flutter
   - permission_handler_apple (9.3.0):
     - Flutter
@@ -26,9 +26,9 @@ EXTERNAL SOURCES:
 SPEC CHECKSUMS:
   Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
   integration_test: 4a889634ef21a45d28d50d622cf412dc6d9f586e
-  nosmai_camera_sdk: f128a860894c744a4a5b2fc4d7da2ed6622b7de7
+  nosmai_camera_sdk: d8d33fa991b5c5a4c8ea031437c1f45d841c2e9e
   permission_handler_apple: 4ed2196e43d0651e8ff7ca3483a069d469701f2d
 
-PODFILE CHECKSUM: e7e4aa0fd98455847d7f6142249cf0170f680c32
+PODFILE CHECKSUM: 11ba8f283d77b58cafee7ff2002730f4904094bf
 
 COCOAPODS: 1.16.2

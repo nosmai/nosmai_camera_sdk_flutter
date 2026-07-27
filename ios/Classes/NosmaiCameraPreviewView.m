@@ -101,7 +101,29 @@
 @property(nonatomic, strong) UIView* coverView;
 @end
 
+static __weak NosmaiCameraPreviewView* sActivePreviewView = nil;
+
 @implementation NosmaiCameraPreviewView
+
++ (BOOL)reattachActivePreviewIfReady {
+    NosmaiCameraPreviewView* activeView = sActivePreviewView;
+    if (!activeView) {
+        return NO;
+    }
+
+    [activeView setupCameraPreviewWithStateCheck];
+    return YES;
+}
+
++ (BOOL)detachActivePreview {
+    NosmaiCameraPreviewView* activeView = sActivePreviewView;
+    if (!activeView) {
+        return NO;
+    }
+
+    [activeView detachCameraGracefully];
+    return YES;
+}
 
 - (instancetype)initWithFrame:(CGRect)frame
                viewIdentifier:(int64_t)viewId
@@ -116,43 +138,7 @@
         _setupSemaphore = dispatch_semaphore_create(1);
         _setupRetryCount = 0;
         
-        // Create the native view that will host the camera preview
-        CGRect adjustedFrame = frame;
-        
-        // Parse creation parameters from Flutter
-        NSDictionary* creationParams = (NSDictionary*)args;
-        CGFloat requestedWidth = 0;
-        CGFloat requestedHeight = 0;
-        NSString* deviceType = @"phone";
-        BOOL hasNotch = NO;
-        BOOL hasBottomSafeArea = NO;
-        CGFloat safeAreaTop = 0;
-        CGFloat safeAreaBottom = 0;
-        
-        if (creationParams) {
-            if (creationParams[@"width"]) {
-                requestedWidth = [creationParams[@"width"] doubleValue];
-            }
-            if (creationParams[@"height"]) {
-                requestedHeight = [creationParams[@"height"] doubleValue];
-            }
-            if (creationParams[@"deviceType"]) {
-                deviceType = creationParams[@"deviceType"];
-                hasNotch = [deviceType containsString:@"_notch"];
-                hasBottomSafeArea = [deviceType containsString:@"_bottom"];
-            }
-            if (creationParams[@"safeAreaTop"]) {
-                safeAreaTop = [creationParams[@"safeAreaTop"] doubleValue];
-            }
-            if (creationParams[@"safeAreaBottom"]) {
-                safeAreaBottom = [creationParams[@"safeAreaBottom"] doubleValue];
-            }
-        }
-        
-        // Use provided frame as-is (original approach)
-        adjustedFrame = frame;
-        
-        _nativeView = [[NosmaiNativePreviewView alloc] initWithFrame:adjustedFrame];
+        _nativeView = [[NosmaiNativePreviewView alloc] initWithFrame:frame];
         _nativeView.backgroundColor = [UIColor blackColor];
         _nativeView.layer.masksToBounds = YES;
         _nativeView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -175,21 +161,6 @@
         _nativeView.clipsToBounds = YES;
         _nativeView.insetsLayoutMarginsFromSafeArea = NO;
         
-        // Log device screen information for comparison
-        CGRect screenBounds = [UIScreen mainScreen].bounds;
-        CGSize screenSize = screenBounds.size;
-        UIEdgeInsets safeAreaInsets = UIEdgeInsetsZero;
-        
-        if (@available(iOS 11.0, *)) {
-            UIWindow* keyWindow = [UIApplication sharedApplication].keyWindow;
-            if (keyWindow) {
-                safeAreaInsets = keyWindow.safeAreaInsets;
-            }
-        }
-        
-        // Setup camera preview immediately since SDK is pre-warmed
-        [self performCameraAttachment];
-        
         // Create cover view to hide initial flash
         _coverView = [[UIView alloc] initWithFrame:_nativeView.bounds];
         _coverView.backgroundColor = [UIColor blackColor];
@@ -197,12 +168,25 @@
         _coverView.userInteractionEnabled = NO; // Let touches pass through if needed, though usually not for preview
         [_nativeView addSubview:_coverView];
 
+        sActivePreviewView = self;
+
+        // SDK initialization can complete after the Flutter PlatformView is created.
+        [self setupCameraPreviewWithStateCheck];
+
     }
     return self;
 }
 
 - (void)setupCameraPreviewWithStateCheck {
+    if (sActivePreviewView != self) {
+        return;
+    }
+
     dispatch_async(_setupQueue, ^{
+        if (sActivePreviewView != self) {
+            return;
+        }
+
         // Use semaphore to ensure only one setup operation at a time
         dispatch_semaphore_wait(self.setupSemaphore, DISPATCH_TIME_FOREVER);
         
@@ -219,13 +203,17 @@
 }
 
 - (void)waitForSDKReadyThenSetup {
+    if (sActivePreviewView != self) {
+        return;
+    }
+
     NosmaiCore* core = [NosmaiCore shared];
     
-    if (core && core.isInitialized) {
+    if (core && core.isInitialized && core.camera) {
         [self performCameraAttachment];
     } else {
         self.setupRetryCount++;
-        if (self.setupRetryCount > 10) {
+        if (self.setupRetryCount > 50) {
             dispatch_semaphore_wait(self.setupSemaphore, DISPATCH_TIME_FOREVER);
             self.isSetupInProgress = NO;
             self.setupRetryCount = 0;
@@ -241,6 +229,10 @@
 
 - (void)performCameraAttachment {
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (sActivePreviewView != self) {
+            return;
+        }
+
         NosmaiCore* core = [NosmaiCore shared];
         
         // Non-blocking check for setup semaphore
@@ -300,8 +292,6 @@
         return;
     }
     
-    NosmaiCore* core = [NosmaiCore shared];
-    
     // Reset graceful detach flag
     self.wasDetachedGracefully = NO;
     
@@ -310,6 +300,10 @@
 }
 
 - (void)completeAttachment {
+    if (sActivePreviewView != self) {
+        return;
+    }
+
     NosmaiCore* core = [NosmaiCore shared];
     
 #ifdef DEBUG
@@ -460,9 +454,13 @@
 }
 
 - (void)dealloc {
+    BOOL ownsActivePreview = sActivePreviewView == self;
+    if (ownsActivePreview) {
+        sActivePreviewView = nil;
+    }
     
-    // Clean detachment when view is deallocated
-    if (self.isAttached) {
+    // A stale view must never detach the global camera from a newer preview.
+    if (ownsActivePreview && self.isAttached) {
         [self detachCameraGracefully];
     }
     
@@ -479,14 +477,12 @@
 
 @implementation NosmaiCameraPreviewViewFactory {
     NSObject<FlutterBinaryMessenger>* _messenger;
-    NSMutableDictionary<NSNumber*, NosmaiCameraPreviewView*>* _activeViews;
 }
 
 - (instancetype)initWithMessenger:(NSObject<FlutterBinaryMessenger>*)messenger {
     self = [super init];
     if (self) {
         _messenger = messenger;
-        _activeViews = [[NSMutableDictionary alloc] init];
     }
     return self;
 }
@@ -495,24 +491,10 @@
                                    viewIdentifier:(int64_t)viewId
                                         arguments:(id _Nullable)args {
     
-    // Clean up any existing view with the same ID
-    NSNumber* viewIdKey = @(viewId);
-    NosmaiCameraPreviewView* existingView = _activeViews[viewIdKey];
-    if (existingView) {
-        [existingView detachCameraGracefully];
-        [_activeViews removeObjectForKey:viewIdKey];
-    }
-    
-    // Create new view
-    NosmaiCameraPreviewView* newView = [[NosmaiCameraPreviewView alloc] initWithFrame:frame
-                                                                       viewIdentifier:viewId
-                                                                            arguments:args
-                                                                      binaryMessenger:_messenger];
-    
-    // Track the new view
-    _activeViews[viewIdKey] = newView;
-    
-    return newView;
+    return [[NosmaiCameraPreviewView alloc] initWithFrame:frame
+                                           viewIdentifier:viewId
+                                                arguments:args
+                                          binaryMessenger:_messenger];
 }
 
 - (NSObject<FlutterMessageCodec>*)createArgsCodec {

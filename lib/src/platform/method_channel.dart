@@ -207,8 +207,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'licenseKey': licenseKey,
       });
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -250,8 +250,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
     try {
       final result = await methodChannel.invokeMethod<bool>('switchCamera');
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -314,8 +314,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
     try {
       final result = await methodChannel.invokeMethod<bool>('pauseCamera');
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -324,8 +324,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
     try {
       final result = await methodChannel.invokeMethod<bool>('resumeCamera');
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -337,8 +337,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'effectPath': effectPath,
       });
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -349,8 +349,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'filterPath': filterPath,
       });
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -361,8 +361,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
           .invokeMethod<Map<dynamic, dynamic>>('getActiveEffects');
       if (result == null) return NosmaiActiveEffects.idle();
       return NosmaiActiveEffects.fromMap(Map<String, dynamic>.from(result));
-    } catch (e) {
-      return NosmaiActiveEffects.idle();
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -373,8 +373,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
           .invokeMethod<Map<dynamic, dynamic>>('getActiveFilterInfo');
       if (result == null) return null;
       return NosmaiFilter.fromMap(Map<String, dynamic>.from(result));
-    } catch (e) {
-      return null;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -385,8 +385,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
           .invokeMethod<Map<dynamic, dynamic>>('getActiveEffectInfo');
       if (result == null) return null;
       return NosmaiFilter.fromMap(Map<String, dynamic>.from(result));
-    } catch (e) {
-      return null;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -397,8 +397,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'filter': filter.toMap(),
       });
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -432,8 +432,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       }
 
       return Map<String, dynamic>.from(result);
-    } catch (e) {
-      return {'filters': [], 'pagination': null, 'error': e.toString()};
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -447,8 +447,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         return filters;
       }
       return [];
-    } catch (e) {
-      return [];
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -460,8 +460,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'filterId': filterId,
       });
       return Map<String, dynamic>.from(result ?? {});
-    } catch (e) {
-      return {'success': false, 'error': e.toString()};
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -473,8 +473,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'filterId': filterId,
       });
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -486,8 +486,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         {'forceRefresh': forceRefresh},
       );
       return result ?? [];
-    } catch (e) {
-      return [];
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -506,8 +506,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
           value is List ? List<dynamic>.from(value) : <dynamic>[],
         ),
       );
-    } catch (e) {
-      return {};
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -519,8 +519,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         {'filterType': type?.value},
       );
       return result ?? [];
-    } catch (e) {
-      return [];
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -530,8 +530,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       final result =
           await methodChannel.invokeMethod<List<dynamic>>('getLocalEffects');
       return result ?? [];
-    } catch (e) {
-      return [];
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -541,8 +541,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       final result = await methodChannel
           .invokeMethod<List<dynamic>>('getLocalBackgrounds');
       return result ?? [];
-    } catch (e) {
-      return [];
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -552,8 +552,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       final result = await methodChannel
           .invokeMethod<List<dynamic>>('getLocalBeautyEffects');
       return result ?? [];
-    } catch (e) {
-      return [];
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -563,8 +563,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       final result =
           await methodChannel.invokeMethod<bool>('clearLocalFiltersCache');
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -574,8 +574,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       final result = await methodChannel
           .invokeMethod<List<dynamic>>('validateLocalFilters');
       return result ?? [];
-    } catch (e) {
-      return [];
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -585,8 +585,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
     try {
       final result = await methodChannel.invokeMethod<bool>('startRecording');
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -596,8 +596,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       final result = await methodChannel
           .invokeMethod<Map<dynamic, dynamic>>('stopRecording');
       return Map<String, dynamic>.from(result ?? {});
-    } catch (e) {
-      return {'success': false, 'error': e.toString()};
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -606,8 +606,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
     try {
       final result = await methodChannel.invokeMethod<bool>('isRecording');
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -617,8 +617,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       final result = await methodChannel
           .invokeMethod<double>('getCurrentRecordingDuration');
       return result ?? 0.0;
-    } catch (e) {
-      return 0.0;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -628,8 +628,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       final result = await methodChannel
           .invokeMethod<Map<dynamic, dynamic>>('capturePhoto');
       return Map<String, dynamic>.from(result ?? {});
-    } catch (e) {
-      return {'success': false, 'error': e.toString()};
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -643,8 +643,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'name': name ?? 'nosmai_photo_${DateTime.now().millisecondsSinceEpoch}',
       });
       return Map<String, dynamic>.from(result ?? {});
-    } catch (e) {
-      return {'isSuccess': false, 'error': e.toString()};
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -658,8 +658,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'name': name ?? 'nosmai_video_${DateTime.now().millisecondsSinceEpoch}',
       });
       return Map<String, dynamic>.from(result ?? {});
-    } catch (e) {
-      return {'isSuccess': false, 'error': e.toString()};
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -848,8 +848,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       final result =
           await methodChannel.invokeMethod<bool>('isBeautyEffectEnabled');
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -859,8 +859,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       final result =
           await methodChannel.invokeMethod<bool>('isCloudFilterEnabled');
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -870,8 +870,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
     try {
       final result = await methodChannel.invokeMethod<bool>('hasFlash');
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -880,8 +880,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
     try {
       final result = await methodChannel.invokeMethod<bool>('hasTorch');
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -892,8 +892,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'flashMode': flashMode.name,
       });
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -904,8 +904,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'torchMode': torchMode.name,
       });
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -922,8 +922,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         default:
           return NosmaiFlashMode.off;
       }
-    } catch (e) {
-      return NosmaiFlashMode.off;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -940,8 +940,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         default:
           return NosmaiTorchMode.off;
       }
-    } catch (e) {
-      return NosmaiTorchMode.off;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -952,8 +952,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       final result = await methodChannel
           .invokeMethod<List<dynamic>>('getEffectParameters');
       return result ?? [];
-    } catch (e) {
-      return [];
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -965,8 +965,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'parameterName': parameterName,
       });
       return result ?? 0.0;
-    } catch (e) {
-      return 0.0;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -979,8 +979,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'value': value,
       });
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -994,8 +994,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'value': value,
       });
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1008,8 +1008,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         if (height != null) 'height': height,
       });
       return result;
-    } catch (e) {
-      return null;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1024,8 +1024,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'height': height,
       });
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1035,7 +1035,9 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       await methodChannel.invokeMethod('clearRenderSurface', {
         'textureId': textureId,
       });
-    } catch (_) {}
+    } catch (_) {
+      rethrow;
+    }
   }
 
   // Background Segmentation Methods
@@ -1045,8 +1047,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       final result =
           await methodChannel.invokeMethod<bool>('isAdvancedFiltersEnabled');
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1057,8 +1059,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       final result = await methodChannel.invokeMethod<bool>(
           'setBackgroundSegmentation', config.toMap());
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1068,8 +1070,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       final result =
           await methodChannel.invokeMethod<bool>('clearBackgroundSegmentation');
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1086,8 +1088,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'intensity': intensity,
       });
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1116,8 +1118,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
     try {
       final result = await methodChannel.invokeMethod<bool>('hasLipstick');
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1130,8 +1132,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
       return result
           .map((item) => Map<String, dynamic>.from(item as Map))
           .toList();
-    } catch (e) {
-      return [];
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1148,8 +1150,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'intensity': intensity,
       });
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1178,8 +1180,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
     try {
       final result = await methodChannel.invokeMethod<bool>('hasEyeshadow');
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1196,8 +1198,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'intensity': intensity,
       });
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1226,8 +1228,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
     try {
       final result = await methodChannel.invokeMethod<bool>('hasBlusher');
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1244,8 +1246,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'intensity': intensity,
       });
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1274,8 +1276,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
     try {
       final result = await methodChannel.invokeMethod<bool>('hasEyelash');
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1292,8 +1294,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'intensity': intensity,
       });
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1322,8 +1324,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
     try {
       final result = await methodChannel.invokeMethod<bool>('hasEyebrow');
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1388,8 +1390,8 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
         'intensity': intensity,
       });
       return result ?? false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 

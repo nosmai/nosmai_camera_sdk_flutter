@@ -306,7 +306,7 @@ class NosmaiFlutter {
         details: e.details?.toString(),
       );
     } catch (_) {
-      return NosmaiActiveEffects.idle();
+      rethrow;
     }
   }
 
@@ -385,6 +385,10 @@ class NosmaiFlutter {
   ///   filterType: NosmaiCloudFilterType.background,
   ///   page: 1,
   /// );
+  /// final beautyEffects = await nosmai.getCloudFilters(
+  ///   filterType: NosmaiCloudFilterType.beautyEffect,
+  ///   page: 1,
+  /// );
   /// ```
   Future<List<NosmaiFilter>> getCloudFilters({
     NosmaiCloudFilterType? filterType,
@@ -437,8 +441,7 @@ class NosmaiFlutter {
         details: e.toString(),
         originalError: e,
       ));
-      // Return empty list instead of throwing to allow app to continue
-      return [];
+      rethrow;
     }
   }
 
@@ -673,8 +676,8 @@ class NosmaiFlutter {
     _checkInitialized();
     try {
       return await NosmaiFlutterPlatform.instance.clearLocalFiltersCache();
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -719,8 +722,8 @@ class NosmaiFlutter {
   Future<void> clearCache() async {
     try {
       await NosmaiFlutterPlatform.instance.clearFilterCache();
-    } catch (e) {
-      // Native cache clear failed.
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -904,8 +907,8 @@ class NosmaiFlutter {
     try {
       final result = await NosmaiFlutterPlatform.instance.pauseCamera();
       return result == true;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -922,8 +925,8 @@ class NosmaiFlutter {
     try {
       final result = await NosmaiFlutterPlatform.instance.resumeCamera();
       return result == true;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1227,7 +1230,7 @@ class NosmaiFlutter {
         details: e.toString(),
         originalError: e,
       ));
-      return false;
+      rethrow;
     }
   }
 
@@ -1249,7 +1252,7 @@ class NosmaiFlutter {
         details: e.toString(),
         originalError: e,
       ));
-      return false;
+      rethrow;
     }
   }
 
@@ -1295,7 +1298,7 @@ class NosmaiFlutter {
         details: e.toString(),
         originalError: e,
       ));
-      return false;
+      rethrow;
     }
   }
 
@@ -1358,8 +1361,8 @@ class NosmaiFlutter {
     _checkInitialized();
     try {
       return await NosmaiFlutterPlatform.instance.hasLipstick();
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1383,8 +1386,8 @@ class NosmaiFlutter {
     _checkInitialized();
     try {
       return await NosmaiFlutterPlatform.instance.getLipstickColors();
-    } catch (e) {
-      return [];
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1427,7 +1430,7 @@ class NosmaiFlutter {
         details: e.toString(),
         originalError: e,
       ));
-      return false;
+      rethrow;
     }
   }
 
@@ -1467,8 +1470,8 @@ class NosmaiFlutter {
     _checkInitialized();
     try {
       return await NosmaiFlutterPlatform.instance.hasEyeshadow();
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1511,7 +1514,7 @@ class NosmaiFlutter {
         details: e.toString(),
         originalError: e,
       ));
-      return false;
+      rethrow;
     }
   }
 
@@ -1551,8 +1554,8 @@ class NosmaiFlutter {
     _checkInitialized();
     try {
       return await NosmaiFlutterPlatform.instance.hasBlusher();
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1595,7 +1598,7 @@ class NosmaiFlutter {
         details: e.toString(),
         originalError: e,
       ));
-      return false;
+      rethrow;
     }
   }
 
@@ -1635,8 +1638,8 @@ class NosmaiFlutter {
     _checkInitialized();
     try {
       return await NosmaiFlutterPlatform.instance.hasEyelash();
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1679,7 +1682,7 @@ class NosmaiFlutter {
         details: e.toString(),
         originalError: e,
       ));
-      return false;
+      rethrow;
     }
   }
 
@@ -1719,8 +1722,8 @@ class NosmaiFlutter {
     _checkInitialized();
     try {
       return await NosmaiFlutterPlatform.instance.hasEyebrow();
-    } catch (e) {
-      return false;
+    } catch (_) {
+      rethrow;
     }
   }
 
@@ -1853,7 +1856,7 @@ class NosmaiFlutter {
         details: e.toString(),
         originalError: e,
       ));
-      return false;
+      rethrow;
     }
   }
 
@@ -1982,8 +1985,7 @@ class NosmaiFlutter {
         details: e.toString(),
         originalError: e,
       ));
-      // Return empty list instead of throwing to allow app to continue
-      return [];
+      rethrow;
     }
   }
 
@@ -2021,8 +2023,7 @@ class NosmaiFlutter {
         details: e.toString(),
         originalError: e,
       ));
-      // Return 0.0 instead of throwing to allow app to continue
-      return 0.0;
+      rethrow;
     }
   }
 
@@ -2067,8 +2068,7 @@ class NosmaiFlutter {
         details: e.toString(),
         originalError: e,
       ));
-      // Return false instead of throwing to allow app to continue
-      return false;
+      rethrow;
     }
   }
 
@@ -2115,8 +2115,7 @@ class NosmaiFlutter {
         details: e.toString(),
         originalError: e,
       ));
-      // Return false instead of throwing to allow app to continue
-      return false;
+      rethrow;
     }
   }
 

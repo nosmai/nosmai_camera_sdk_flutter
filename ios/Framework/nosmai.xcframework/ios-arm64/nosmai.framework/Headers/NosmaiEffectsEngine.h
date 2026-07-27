@@ -127,13 +127,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)clearFilter;
 
 /**
- * Clear all active effects and filters (AR effects + regular filters)
- * This does NOT clear beauty effects or background segmentation
- * Use clearAll to clear everything
- */
-- (void)removeAllEffects;
-
-/**
  * DEPRECATED: Use clearFilter instead
  * Unload current Nosmai filter
  */
@@ -402,11 +395,6 @@ NS_ASSUME_NONNULL_BEGIN
 #pragma mark - Effect Management
 
 /**
- * Remove all active effects and filters
- */
-- (void)removeAllEffects;
-
-/**
  * Get list of all active effects
  *
  * @return Dictionary with effect types and their values
@@ -474,11 +462,6 @@ NS_ASSUME_NONNULL_BEGIN
  */
 - (void)setBackgroundSegmentation:(NosmaiBackgroundSegmentationConfig*)config;
 
-/**
- * Clear background segmentation
- */
-- (void)clearBackgroundSegmentation;
-
 #pragma mark - NEW Beauty API - Makeup
 
 // Lipstick
@@ -537,9 +520,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setEyeColorIntensity:(float)intensity;
 - (void)removeEyeColoring;
 @property (nonatomic, readonly) BOOL hasEyeColoring;
-
-// Remove all beauty effects (makeup + morphing + eye color)
-- (void)removeAllBeautyEffects;
 
 #pragma mark - Comprehensive Clearing Methods
 
