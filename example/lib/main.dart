@@ -1,5 +1,7 @@
 // ignore_for_file: avoid_print
 
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:nosmai_camera_sdk/nosmai_camera_sdk.dart';
@@ -264,9 +266,12 @@ class _HomePageState extends State<HomePage> {
       await Permission.microphone.request();
 
       if (!NosmaiFlutter.instance.isInitialized) {
-        await NosmaiFlutter.initialize(
-          'NOSMAI-941603cfbc98844ebfa3d970778dd92e6e2df8879aacc0be',
-        );
+        // Platform-specific Nosmai license keys.
+        const androidKey =
+            'NOSMAI-941603cfbc98844ebfa3d970778dd92e6e2df8879aacc0be';
+        const iosKey =
+            'NOSMAI-0b00d2cd8ea9d6f147ac71a48b99920c8d5e09f89896b227';
+        await NosmaiFlutter.initialize(Platform.isIOS ? iosKey : androidKey);
       }
 
       if (cameraPermission.isGranted && context.mounted) {

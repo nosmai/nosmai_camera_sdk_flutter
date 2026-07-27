@@ -136,6 +136,14 @@ extern NSString* const NosmaiSDKVersion;
 extern NSNotificationName const NosmaiStateDidChangeNotification;
 extern NSNotificationName const NosmaiCameraStateDidChangeNotification;
 extern NSNotificationName const NosmaiEffectStateDidChangeNotification;
+/// Posted whenever the active pipeline changes (any effect/filter/background/
+/// beauty applied, cleared, OR auto-removed by the SDK). userInfo carries the
+/// full snapshot under NosmaiPipelineStateUserInfoKey (a NosmaiPipelineState*).
+/// Fired coalesced (once per runloop tick) and always on the main thread — use
+/// it to keep your UI in sync with what is actually active.
+extern NSNotificationName const NosmaiPipelineStateDidChangeNotification;
+/// userInfo key on NosmaiPipelineStateDidChangeNotification → NosmaiPipelineState*.
+extern NSString* const NosmaiPipelineStateUserInfoKey;
 
 #pragma mark - Face Detection
 
@@ -373,8 +381,16 @@ typedef NS_ENUM(NSInteger, NosmaiVideoQuality) {
 /**
  * Effects delegate
  */
+@class NosmaiPipelineState;
+
 @protocol NosmaiEffectsDelegate <NSObject>
 @optional
+/// The active pipeline changed — apply/clear/auto-remove of any effect, filter,
+/// background, or beauty. `state` is the full current snapshot. Mirrors
+/// NosmaiPipelineStateDidChangeNotification; use whichever you prefer.
+- (void)nosmaiEffectsDidChangePipelineState:(NosmaiPipelineState*)state;
+/// Per-effect load lifecycle (Loading → Ready, or Error). `effectID` is the
+/// effect's path.
 - (void)nosmaiEffectDidChangeState:(NosmaiEffectState)newState
                          forEffect:(NSString*)effectID;
 - (void)nosmaiEffectDidFailWithError:(NSError*)error

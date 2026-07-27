@@ -21,6 +21,21 @@ int? _parseIntSafely(dynamic value) {
   return null;
 }
 
+bool _parseBoolSafely(dynamic value) {
+  if (value == null) return false;
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  final normalized = value.toString().trim().toLowerCase();
+  return normalized == 'true' || normalized == '1' || normalized == 'yes';
+}
+
+String? _stringOrNull(dynamic value) {
+  if (value == null) return null;
+  final text = value.toString();
+  if (text.isEmpty || text == 'null') return null;
+  return text;
+}
+
 String _normalizeFilterType(dynamic value) {
   final raw = value?.toString().trim().toLowerCase();
   if (raw == null || raw.isEmpty) return '';
@@ -231,6 +246,7 @@ class NosmaiFilter {
       'path': path,
       'fileSize': fileSize,
       'type': type,
+      'filterType': localFilterType.value,
       'filterCategory': filterCategory.name,
       'sourceType': sourceType.name,
       'isFree': isFree,
@@ -250,6 +266,140 @@ class NosmaiFilter {
   @override
   String toString() {
     return 'NosmaiFilter(id: $id, name: $name, type: $type, filterCategory: $filterCategory, sourceType: $sourceType)';
+  }
+}
+
+/// Snapshot of active `.nosmai` packages.
+///
+/// Use [NosmaiFlutter.onActiveEffectsChanged] for live updates and
+/// `NosmaiFlutter.instance.getActiveEffects()` when a screen opens.
+class NosmaiActiveEffects {
+  final int mode;
+  final String modeName;
+  final NosmaiActiveEffectsMode activeMode;
+  final String? activeFilterPath;
+  final String? activeEffectPath;
+  final String? activeBackgroundPath;
+  final bool hasBackground;
+  final int backgroundSource;
+  final String backgroundSourceName;
+  final NosmaiActiveBackgroundSource activeBackgroundSource;
+  final bool hasBeautyEffect;
+  final bool hasBuiltInBeauty;
+  final bool hasManualBackground;
+  final NosmaiFilter? activeFilter;
+  final NosmaiFilter? activeEffect;
+
+  const NosmaiActiveEffects({
+    required this.mode,
+    required this.modeName,
+    required this.activeMode,
+    this.activeFilterPath,
+    this.activeEffectPath,
+    this.activeBackgroundPath,
+    required this.hasBackground,
+    required this.backgroundSource,
+    required this.backgroundSourceName,
+    required this.activeBackgroundSource,
+    required this.hasBeautyEffect,
+    this.hasBuiltInBeauty = false,
+    required this.hasManualBackground,
+    this.activeFilter,
+    this.activeEffect,
+  });
+
+  factory NosmaiActiveEffects.idle() {
+    return const NosmaiActiveEffects(
+      mode: 0,
+      modeName: 'idle',
+      activeMode: NosmaiActiveEffectsMode.idle,
+      hasBackground: false,
+      backgroundSource: 0,
+      backgroundSourceName: 'none',
+      activeBackgroundSource: NosmaiActiveBackgroundSource.none,
+      hasBeautyEffect: false,
+      hasBuiltInBeauty: false,
+      hasManualBackground: false,
+    );
+  }
+
+  factory NosmaiActiveEffects.fromMap(Map<String, dynamic> map) {
+    final modeName = map['modeName']?.toString() ?? 'idle';
+    final backgroundSourceName =
+        map['backgroundSourceName']?.toString() ?? 'none';
+
+    NosmaiFilter? parseFilter(dynamic value) {
+      if (value is Map) {
+        return NosmaiFilter.fromMap(Map<String, dynamic>.from(value));
+      }
+      return null;
+    }
+
+    return NosmaiActiveEffects(
+      mode: _parseIntSafely(map['mode']) ?? 0,
+      modeName: modeName,
+      activeMode: NosmaiActiveEffectsMode.fromString(modeName),
+      activeFilterPath: _stringOrNull(map['activeFilterPath']),
+      activeEffectPath: _stringOrNull(map['activeEffectPath']),
+      activeBackgroundPath: _stringOrNull(
+        map['activeBackgroundPath'] ?? map['activeBackgroundPackagePath'],
+      ),
+      hasBackground: _parseBoolSafely(
+        map['hasBackground'] ?? map['backgroundActive'],
+      ),
+      backgroundSource: _parseIntSafely(map['backgroundSource']) ?? 0,
+      backgroundSourceName: backgroundSourceName,
+      activeBackgroundSource:
+          NosmaiActiveBackgroundSource.fromString(backgroundSourceName),
+      hasBeautyEffect: _parseBoolSafely(map['hasBeautyEffect']),
+      hasBuiltInBeauty: _parseBoolSafely(map['hasBuiltInBeauty']),
+      hasManualBackground: _parseBoolSafely(
+        map['hasManualBackground'] ?? map['hasManualBackgroundConfig'],
+      ),
+      activeFilter: parseFilter(map['activeFilterInfo'] ?? map['activeFilter']),
+      activeEffect: parseFilter(map['activeEffectInfo'] ?? map['activeEffect']),
+    );
+  }
+
+  bool get hasFilter => activeFilterPath != null;
+  bool get hasEffect =>
+      activeEffectPath != null &&
+      activeEffect?.sourceType != NosmaiFilterSourceType.beautyEffect;
+  bool get hasBeautyEffectPackage => activeBeautyEffect != null;
+  bool get hasAnyBeauty => hasBeautyEffect || hasBuiltInBeauty;
+  bool get hasFilterPackage => activeFilterPath != null;
+  bool get hasArPackage => activeEffectPath != null;
+  bool get hasBackgroundPackage => activeBackgroundPath != null;
+  String? get activeBackgroundPackagePath => activeBackgroundPath;
+  bool get backgroundActive => hasBackground;
+  bool get hasManualBackgroundConfig => hasManualBackground;
+  NosmaiActiveBackgroundSource get backgroundSourceType =>
+      activeBackgroundSource;
+  bool get activeEffectIsBeautyEffect =>
+      activeEffect?.sourceType == NosmaiFilterSourceType.beautyEffect ||
+      activeEffect?.filterCategory == NosmaiFilterCategory.beautyEffect;
+  NosmaiFilter? get activeBeautyEffect =>
+      activeEffectIsBeautyEffect ? activeEffect : null;
+
+  Map<String, dynamic> toMap() {
+    return {
+      'mode': mode,
+      'modeName': modeName,
+      'activeFilterPath': activeFilterPath,
+      'activeEffectPath': activeEffectPath,
+      'activeBackgroundPath': activeBackgroundPath,
+      'activeBackgroundPackagePath': activeBackgroundPath,
+      'hasBackground': hasBackground,
+      'backgroundActive': hasBackground,
+      'backgroundSource': backgroundSource,
+      'backgroundSourceName': backgroundSourceName,
+      'hasBeautyEffect': hasBeautyEffect,
+      'hasBuiltInBeauty': hasBuiltInBeauty,
+      'hasManualBackground': hasManualBackground,
+      'hasManualBackgroundConfig': hasManualBackground,
+      'activeFilterInfo': activeFilter?.toMap(),
+      'activeEffectInfo': activeEffect?.toMap(),
+    };
   }
 }
 

@@ -196,7 +196,22 @@ NS_ASSUME_NONNULL_BEGIN
  * Apply downloaded cloud filter
  *
  * @param filterId Filter identifier
- * @return YES if successful
+ * @param completion Completion handler for the final asynchronous apply result
+ */
+- (void)applyCloudFilter:(NSString*)filterId
+              completion:(nullable NosmaiEffectLoadCompletion)completion;
+
+/**
+ * Queue a downloaded cloud filter for application.
+ *
+ * This source-compatible convenience uses the same asynchronous, type-aware
+ * pipeline as applyEffect:completion:. A YES result means that a valid
+ * downloaded path was resolved and the apply was queued; it does not represent
+ * the final render result. Prefer applyCloudFilter:completion: when the result
+ * is required.
+ *
+ * @param filterId Filter identifier
+ * @return YES if the apply was queued, NO if no downloaded package was found
  */
 - (BOOL)applyCloudFilter:(NSString*)filterId;
 

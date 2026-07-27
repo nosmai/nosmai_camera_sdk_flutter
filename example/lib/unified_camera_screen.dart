@@ -176,7 +176,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
     });
 
     try {
-      await _nosmai.applyFilter(filter.path);
+      await _nosmai.applyEffect(filter.path);
     } catch (e) {
       debugPrint('Error applying debug filter: $e');
       if (mounted) {
@@ -697,7 +697,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
           );
 
           // Apply text filter (localFilters[2])
-          await _nosmai.applyFilter(localFilters[1].path);
+          await _nosmai.applyEffect(localFilters[1].path);
           print('✅ Text filter applied!');
 
           // Wait 2 seconds

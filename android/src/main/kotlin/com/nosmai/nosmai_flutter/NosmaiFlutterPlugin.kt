@@ -54,9 +54,11 @@ import com.nosmai.effect.api.NosmaiSDK
 import com.nosmai.effect.api.NosmaiBeauty
 import com.nosmai.effect.NosmaiEffects
 import com.nosmai.effect.NosmaiBackgroundSegmentationConfig
+import com.nosmai.effect.NosmaiEffectsEngine
 import com.nosmai.effect.api.NosmaiPreviewView
 import com.nosmai.effect.api.NosmaiCloud
 import com.nosmai.effect.NosmaiFilterInfo
+import com.nosmai.effect.NosmaiPipelineState
 import com.nosmai.effect.internal.NosmaiFilter
 
 @Keep
@@ -82,8 +84,6 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     private var camera2Helper: Camera2Helper? = null
     private val REQ_CAMERA = 2001
     private var surfaceReboundOnce = false
-    private var fpsCount = 0
-    private var fpsLastMs = 0L
     private var cleanupInProgress: Boolean = false
     private var lastCleanupAtMs: Long = 0L
     private var usingPlatformView: Boolean = false
@@ -98,6 +98,15 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     private var oesListenersBoundView: NosmaiPreviewView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val backgroundExecutor: ExecutorService = Executors.newCachedThreadPool()
+    private val pipelineStateListener = NosmaiEffects.PipelineStateListener { state ->
+        runOnMain {
+            try {
+                if (::channel.isInitialized) {
+                    channel.invokeMethod("onActiveEffectsChanged", pipelineStateToMap(state))
+                }
+            } catch (_: Throwable) {}
+        }
+    }
 
     private fun runOnMain(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
@@ -156,7 +165,6 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         try {
             pv.setOnOesFrameProcessedListener {
                 if (pv === previewView) {
-                    recordNativeFrameForFps("OES")
                     handleFirstVisibleCameraFrame()
                 }
             }
@@ -229,8 +237,6 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         private const val FILTERS_PREFIX = "assets/filters/"
         private const val NOSMAI_FILTERS_PREFIX = "assets/nosmai_filters/"
         private const val CACHE_DIR_NAME = "NosmaiLocalFilters"
-        private const val FPS_LOG_INTERVAL_MS = 3000L
-
         /**
          * Process external I420 video buffer through Nosmai SDK filters
          * This method can be called from native code (e.g., Agora VideoFrameObserver)
@@ -334,6 +340,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         textures = flutterPluginBinding.textureRegistry
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, CHANNEL)
         channel.setMethodCallHandler(this)
+        registerPipelineStateListener()
 
         flutterPluginBinding.platformViewRegistry.registerViewFactory(
             "nosmai_camera_preview",
@@ -414,6 +421,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     }
 
     override fun onDetachedFromEngine(@NonNull binding: FlutterPlugin.FlutterPluginBinding) {
+        unregisterPipelineStateListener()
         channel.setMethodCallHandler(null)
         try { surface?.release() } catch (_: Throwable) {}
         surface = null
@@ -430,6 +438,11 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             "getLocalBeautyEffects" -> handleGetLocalFiltersByType("beauty_effect", result)
             "applyEffect" -> handleApplyNosmaiPackage(call, "effectPath", result)
             "applyFilter" -> handleApplyNosmaiPackage(call, "filterPath", result)
+            "getActiveEffects" -> handleGetActiveEffects(result)
+            "getCurrentPipelineState" -> handleGetActiveEffects(result)
+            "getActiveFilterInfo" -> handleGetActiveFilterInfo(result)
+            "getActiveEffectInfo" -> handleGetActiveEffectInfo(result)
+            "removeEffect" -> handleRemoveEffect(call, result)
             "initWithLicense" -> handleInitWithLicense(call, result)
             "createTexture", "createPreviewTexture" -> handleCreateTexture(result)
             "setRenderSurface" -> handleSetRenderSurface(call, result)
@@ -529,6 +542,171 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             "setBackgroundSegmentation" -> handleSetBackgroundSegmentation(call, result)
             "clearBackgroundSegmentation" -> handleClearBackgroundSegmentation(result)
             else -> result.notImplemented()
+        }
+    }
+
+    private fun registerPipelineStateListener() {
+        try {
+            NosmaiEffects.addPipelineStateListener(pipelineStateListener)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Unable to register active effects listener: ${t.message}")
+        }
+    }
+
+    private fun unregisterPipelineStateListener() {
+        try {
+            NosmaiEffects.removePipelineStateListener(pipelineStateListener)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Unable to remove active effects listener: ${t.message}")
+        }
+    }
+
+    private fun modeName(mode: NosmaiPipelineState.Mode?): String {
+        return when (mode) {
+            NosmaiPipelineState.Mode.EFFECTS_FILTERS -> "effectsFilters"
+            NosmaiPipelineState.Mode.FILTERS_BACKGROUND -> "filtersBackground"
+            NosmaiPipelineState.Mode.BEAUTY_FILTERS -> "beautyFilters"
+            NosmaiPipelineState.Mode.BEAUTY_BACKGROUND -> "beautyBackground"
+            NosmaiPipelineState.Mode.IDLE, null -> "idle"
+        }
+    }
+
+    private fun backgroundSourceName(source: NosmaiPipelineState.BackgroundSource?): String {
+        return when (source) {
+            NosmaiPipelineState.BackgroundSource.MANUAL -> "manual"
+            NosmaiPipelineState.BackgroundSource.FILTER -> "filter"
+            NosmaiPipelineState.BackgroundSource.PACKAGE -> "package"
+            NosmaiPipelineState.BackgroundSource.EFFECT -> "effect"
+            NosmaiPipelineState.BackgroundSource.NONE, null -> "none"
+        }
+    }
+
+    private fun filterInfoToMap(info: NosmaiFilterInfo?): Map<String, Any?>? {
+        if (info == null) return null
+        val map = HashMap<String, Any?>()
+        try {
+            info.toMap().forEach { entry -> map[entry.key] = entry.value }
+            info.getPath()?.takeIf { it.isNotBlank() }?.let { path ->
+                map["path"] = path
+                map["effectPath"] = path
+            }
+            map["filterType"] = normalizeFilterType(info.getTypeKey())
+            map["type"] = map["type"] ?: "local"
+            map["isDownloaded"] = map["isDownloaded"] ?: true
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to serialize filter info: ${t.message}")
+        }
+        return map
+    }
+
+    private fun pipelineStateToMap(state: NosmaiPipelineState?): Map<String, Any?> {
+        if (state == null) {
+            return mapOf(
+                "mode" to 0,
+                "modeName" to "idle",
+                "activeFilterPath" to null,
+                "activeEffectPath" to null,
+                "activeBackgroundPath" to null,
+                "activeBackgroundPackagePath" to null,
+                "hasBackground" to false,
+                "backgroundActive" to false,
+                "backgroundSource" to 0,
+                "backgroundSourceName" to "none",
+                "hasBeautyEffect" to false,
+                "hasBuiltInBeauty" to false,
+                "hasManualBackground" to false,
+                "hasManualBackgroundConfig" to false,
+                "activeFilterInfo" to null,
+                "activeEffectInfo" to null
+            )
+        }
+
+        val mode = state.mode
+        val source = state.backgroundSource
+        val activeFilterPath = state.activeFilterPath
+        val activeEffectPath = state.activeEffectPath
+        val activeFilterInfo = if (!activeFilterPath.isNullOrBlank()) {
+            filterInfoToMap(NosmaiEffects.getActiveFilterInfo())
+        } else {
+            null
+        }
+        val activeEffectInfo = if (!activeEffectPath.isNullOrBlank()) {
+            filterInfoToMap(NosmaiEffects.getActiveEffectInfo())
+        } else {
+            null
+        }
+        val hasBeautyEffectPackage =
+            normalizeFilterType(activeEffectInfo?.get("filterType")?.toString()) == "beauty_effect"
+
+        return mapOf(
+            "mode" to (mode?.value ?: 0),
+            "modeName" to modeName(mode),
+            "activeFilterPath" to activeFilterPath,
+            "activeEffectPath" to activeEffectPath,
+            "activeBackgroundPath" to state.activeBackgroundPackagePath,
+            "activeBackgroundPackagePath" to state.activeBackgroundPackagePath,
+            "hasBackground" to state.isBackgroundActive,
+            "backgroundActive" to state.isBackgroundActive,
+            "backgroundSource" to (source?.value ?: 0),
+            "backgroundSourceName" to backgroundSourceName(source),
+            "hasBeautyEffect" to hasBeautyEffectPackage,
+            "hasBuiltInBeauty" to NosmaiEffectsEngine.hasActiveBeautyFilters(),
+            "hasManualBackground" to (state.activeBackgroundConfig != null),
+            "hasManualBackgroundConfig" to (state.activeBackgroundConfig != null),
+            "activeFilterInfo" to activeFilterInfo,
+            "activeEffectInfo" to activeEffectInfo
+        )
+    }
+
+    private fun handleGetActiveEffects(result: Result) {
+        try {
+            result.success(pipelineStateToMap(NosmaiEffects.getCurrentPipelineState()))
+        } catch (t: Throwable) {
+            Log.e(TAG, "getActiveEffects error", t)
+            result.error("ACTIVE_EFFECTS_ERROR", t.message, null)
+        }
+    }
+
+    private fun handleGetActiveFilterInfo(result: Result) {
+        try {
+            result.success(filterInfoToMap(NosmaiEffects.getActiveFilterInfo()))
+        } catch (t: Throwable) {
+            Log.e(TAG, "getActiveFilterInfo error", t)
+            result.error("ACTIVE_FILTER_ERROR", t.message, null)
+        }
+    }
+
+    private fun handleGetActiveEffectInfo(result: Result) {
+        try {
+            result.success(filterInfoToMap(NosmaiEffects.getActiveEffectInfo()))
+        } catch (t: Throwable) {
+            Log.e(TAG, "getActiveEffectInfo error", t)
+            result.error("ACTIVE_EFFECT_ERROR", t.message, null)
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun handleRemoveEffect(call: MethodCall, result: Result) {
+        try {
+            val raw = call.argument<Map<String, Any?>>("filter")
+                ?: (call.arguments as? Map<String, Any?>)
+                ?: emptyMap()
+            val normalized = HashMap<String, Any>()
+            raw.forEach { entry ->
+                val value = entry.value
+                if (value != null) normalized[entry.key] = value
+            }
+            val filterType = normalizeFilterType(
+                raw["filterType"]?.toString()
+                    ?: raw["sourceType"]?.toString()
+                    ?: raw["filterCategory"]?.toString()
+            )
+            normalized["filterType"] = filterType
+            NosmaiEffects.removeEffect(NosmaiFilterInfo.fromMap(normalized))
+            result.success(true)
+        } catch (t: Throwable) {
+            Log.e(TAG, "removeEffect error", t)
+            result.error("REMOVE_EFFECT_ERROR", t.message, null)
         }
     }
 
@@ -3311,51 +3489,11 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             camera2Helper?.stopCamera()
         } catch (_: Throwable) {}
         cameraReadyNotified = false
-        resetFpsCounter()
         if (clearReference) {
             camera2Helper = null
             isCameraPaused = false
         }
         isCameraRunning = false
-    }
-
-    private fun resetFpsCounter() {
-        fpsCount = 0
-        fpsLastMs = 0L
-    }
-
-    private fun recordNativeFrameForFps(
-        inputMode: String,
-        width: Int = 0,
-        height: Int = 0
-    ) {
-        val nowMs = System.currentTimeMillis()
-        if (fpsLastMs == 0L) {
-            fpsLastMs = nowMs
-            fpsCount = 0
-            return
-        }
-
-        fpsCount += 1
-        val elapsedMs = nowMs - fpsLastMs
-        if (elapsedMs < FPS_LOG_INTERVAL_MS) {
-            return
-        }
-
-        val fps = fpsCount * 1000.0 / elapsedMs.toDouble()
-        val frameText = if (width > 0 && height > 0) {
-            ", frame=${width}x$height"
-        } else {
-            ""
-        }
-        Log.i(
-            TAG,
-            "📊 Flutter native FPS: ${
-                String.format(java.util.Locale.US, "%.1f", fps)
-            } fps (input=$inputMode$frameText)"
-        )
-        fpsCount = 0
-        fpsLastMs = nowMs
     }
 
     private fun handleFirstVisibleCameraFrame() {
@@ -3404,7 +3542,6 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             ) {
                 if (y == null || u == null || v == null) return
 
-                recordNativeFrameForFps("YUV", width, height)
                 handleFirstVisibleCameraFrame()
 
                 if (usingPlatformView) {

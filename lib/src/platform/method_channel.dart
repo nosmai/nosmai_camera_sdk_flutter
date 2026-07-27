@@ -178,6 +178,18 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
           }
         } catch (_) {}
         break;
+      case 'onActiveEffectsChanged':
+      case 'onPipelineStateChanged':
+        try {
+          final Map<String, dynamic> args =
+              Map<String, dynamic>.from(call.arguments);
+          NosmaiFlutter.dispatchNativeActiveEffects(
+            NosmaiActiveEffects.fromMap(args),
+          );
+        } catch (_) {
+          // ignore malformed callback
+        }
+        break;
     }
   }
 
@@ -335,6 +347,54 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
     try {
       final result = await methodChannel.invokeMethod<bool>('applyFilter', {
         'filterPath': filterPath,
+      });
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<NosmaiActiveEffects> getActiveEffects() async {
+    try {
+      final result = await methodChannel
+          .invokeMethod<Map<dynamic, dynamic>>('getActiveEffects');
+      if (result == null) return NosmaiActiveEffects.idle();
+      return NosmaiActiveEffects.fromMap(Map<String, dynamic>.from(result));
+    } catch (e) {
+      return NosmaiActiveEffects.idle();
+    }
+  }
+
+  @override
+  Future<NosmaiFilter?> getActiveFilterInfo() async {
+    try {
+      final result = await methodChannel
+          .invokeMethod<Map<dynamic, dynamic>>('getActiveFilterInfo');
+      if (result == null) return null;
+      return NosmaiFilter.fromMap(Map<String, dynamic>.from(result));
+    } catch (e) {
+      return null;
+    }
+  }
+
+  @override
+  Future<NosmaiFilter?> getActiveEffectInfo() async {
+    try {
+      final result = await methodChannel
+          .invokeMethod<Map<dynamic, dynamic>>('getActiveEffectInfo');
+      if (result == null) return null;
+      return NosmaiFilter.fromMap(Map<String, dynamic>.from(result));
+    } catch (e) {
+      return null;
+    }
+  }
+
+  @override
+  Future<bool> removeEffect(NosmaiFilter filter) async {
+    try {
+      final result = await methodChannel.invokeMethod<bool>('removeEffect', {
+        'filter': filter.toMap(),
       });
       return result ?? false;
     } catch (e) {

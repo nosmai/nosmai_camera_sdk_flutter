@@ -29,6 +29,24 @@ typedef NS_ENUM(NSUInteger, NosmaiPipelineMode) {
   NosmaiPipelineModeBeautyFilters,
 };
 
+/**
+ * What is currently driving the background, so a host app can render the right
+ * UI (e.g. show a background toggle only when the user controls it).
+ *   None    – no background active
+ *   Manual  – user set it (blur/image/color/video/segmentation API)
+ *   Filter  – a regular filter that requires segmentation
+ *   Package – a type:"background" .nosmai package
+ *   Effect  – an AR effect that brings its own background
+ * If several coexist, the highest-priority one wins: Effect > Package > Manual > Filter.
+ */
+typedef NS_ENUM(NSUInteger, NosmaiBackgroundSource) {
+  NosmaiBackgroundSourceNone = 0,
+  NosmaiBackgroundSourceManual,
+  NosmaiBackgroundSourceFilter,
+  NosmaiBackgroundSourcePackage,
+  NosmaiBackgroundSourceEffect,
+};
+
 @interface NosmaiBeautyEffectConfig : NSObject <NSCopying>
 @property(nonatomic) float faceMorphing;
 @property(nonatomic) float eyeSize;
@@ -66,6 +84,53 @@ typedef NS_ENUM(NSInteger, NosmaiBackgroundSegmentationMode) {
     NosmaiBeautyEffectConfig* activeBeautyConfig;
 @property(nonatomic, strong, readonly, nullable)
     NosmaiBackgroundSegmentationConfig* activeBackgroundConfig;
+/// YES if a background is currently active from ANY source (manual, filter,
+/// type:background package, or an AR effect). Authoritative — unlike
+/// activeBackgroundConfig, which is set only by the manual segmentation API.
+@property(nonatomic, readonly) BOOL backgroundActive;
+/// What is driving the background (see NosmaiBackgroundSource).
+@property(nonatomic, readonly) NosmaiBackgroundSource backgroundSource;
+/// Path of the active type:"background" package, or nil if none.
+@property(nonatomic, copy, readonly, nullable) NSString* activeBackgroundPackagePath;
+
+/// JSON-safe snapshot for cross-platform bridges (Flutter MethodChannel /
+/// React-Native EventEmitter). Contains only strings, numbers, bools and
+/// NSNull — every enum is included both as its raw integer and a stable string
+/// name (e.g. "mode"/"modeName", "backgroundSource"/"backgroundSourceName").
+- (NSDictionary<NSString*, id>*)dictionaryRepresentation;
+@end
+
+/// The kind of a local filter — decides how it renders / which slot it occupies.
+typedef NS_ENUM(NSInteger, NosmaiFilterType) {
+  NosmaiFilterTypeUnknown = 0,
+  NosmaiFilterTypeFilter,
+  NosmaiFilterTypeEffect,
+  NosmaiFilterTypeBeautyEffect,
+  NosmaiFilterTypeBackground,
+};
+
+/// Typed, read-only description of one local filter (mirrors Android
+/// NosmaiFilterInfo). Get it from -getFilters and pass -path to
+/// applyEffect:completion:. -dictionaryRepresentation preserves the raw map
+/// (lossless) for Flutter/RN bridge boundaries.
+@interface NosmaiFilterInfo : NSObject
+@property(nonatomic, copy, readonly, nullable) NSString* name;
+@property(nonatomic, copy, readonly, nullable) NSString* displayName;
+/// The .nosmai path — pass this to applyEffect:completion:.
+@property(nonatomic, copy, readonly, nullable) NSString* path;
+@property(nonatomic, readonly) NosmaiFilterType type;
+/// Raw manifest type key: "filter" / "effect" / "beauty_effect" / "background".
+@property(nonatomic, copy, readonly, nullable) NSString* typeKey;
+@property(nonatomic, copy, readonly, nullable) NSString* previewPath;
+@property(nonatomic, readonly) BOOL hasPreview;
+/// Named filterDescription because "description" belongs to NSObject.
+@property(nonatomic, copy, readonly, nullable) NSString* filterDescription;
+
+/// Wrap a raw filter-item dictionary (as produced by -getAllFilters). Null-safe.
++ (instancetype)filterInfoWithDictionary:(nullable NSDictionary*)dictionary;
+
+/// The original dictionary — every key preserved. Use at a Flutter/RN bridge.
+- (NSDictionary<NSString*, id>*)dictionaryRepresentation;
 @end
 
 @interface NosmaiCloudFilterRequestOptions : NSObject <NSCopying>
@@ -150,9 +215,9 @@ typedef NS_ENUM(NSInteger, NosmaiBackgroundSegmentationMode) {
 /**
  * Set the preview view where camera output will be displayed
  *
- * @param view The UIView to use for preview
+ * @param view The UIView to use for preview, or nil to detach preview
  */
-- (void)setPreviewView:(UIView*)view;
+- (void)setPreviewView:(nullable UIView*)view;
 
 #pragma mark - Processing Control
 
@@ -293,13 +358,27 @@ typedef NS_ENUM(NSInteger, NosmaiBackgroundSegmentationMode) {
                                        NSError* _Nullable error))completion;
 
 /**
- * Apply a Nosmai effect synchronously (for internal use)
- * Face detection is automatically enabled if the filter requires it
+ * Deprecated compatibility wrapper for applying a Nosmai package.
  *
- * @param effectPath Path to the .nosmai effect file
- * @return YES if successful, NO otherwise
+ * The operation uses the canonical asynchronous, type-aware apply pipeline.
+ * YES means the SDK accepted a valid file path and queued the request; it does
+ * not represent the final render result. Use applyEffect:completion: for the
+ * final success or error.
+ *
+ * @param effectPath Path to the .nosmai package
+ * @return YES if queued, NO if the SDK or path is invalid
  */
-- (BOOL)applyEffectSync:(NSString*)effectPath;
+- (BOOL)applyEffectSync:(NSString*)effectPath
+    DEPRECATED_MSG_ATTRIBUTE("Use applyEffect:completion:; this compatibility "
+                             "wrapper queues the asynchronous apply pipeline.");
+
+/**
+ * Apply a filter from its typed NosmaiFilterInfo — same as
+ * applyEffect:info.path completion:. Symmetric with -removeEffectInfo:.
+ */
+- (void)applyEffectInfo:(NosmaiFilterInfo*)filter
+             completion:(nullable void (^)(BOOL success,
+                                           NSError* _Nullable error))completion;
 
 /**
  * Download a cloud filter
@@ -377,6 +456,11 @@ typedef NS_ENUM(NSInteger, NosmaiBackgroundSegmentationMode) {
 - (void)setFilter:(NSString*)filterPath
        completion:(nullable void (^)(BOOL success,
                                      NSError* _Nullable error))completion;
+
+/**
+ * Clear only the active color-filter package slot.
+ * A coexisting AR effect or authored background package remains active.
+ */
 - (void)clearFilter;
 
 - (void)setAREffect:(NSString*)effectPath
@@ -390,7 +474,27 @@ typedef NS_ENUM(NSInteger, NosmaiBackgroundSegmentationMode) {
 - (void)setBackgroundSegmentation:(NosmaiBackgroundSegmentationConfig*)config;
 - (void)clearBackgroundSegmentation;
 
+/**
+ * Remove a package by its typed NosmaiFilterInfo. Color filters, AR/beauty
+ * effects, and authored background packages are removed from their independent
+ * semantic slots. This does not treat a background package as a manual
+ * background configuration. Symmetric with -applyEffectInfo:completion:.
+ */
+- (void)removeEffectInfo:(NosmaiFilterInfo*)filter;
+
 - (NosmaiPipelineState*)currentPipelineState;
+
+/**
+ * The active color-filter slot as a typed NosmaiFilterInfo (resolved from the
+ * local catalog), or nil if none.
+ */
+- (nullable NosmaiFilterInfo*)activeFilterInfo;
+
+/**
+ * The active AR slot (effect/beauty) as a typed NosmaiFilterInfo, or nil.
+ * Both slots can be active together (coexistence).
+ */
+- (nullable NosmaiFilterInfo*)activeEffectInfo;
 
 /**
  * Checks if the current license allows for built-in beauty effects.
@@ -502,22 +606,48 @@ typedef NS_ENUM(NSInteger, NosmaiBackgroundSegmentationMode) {
 #pragma mark - Local Filter Discovery
 
 /**
- * Get initial filters (local and cached) for immediate UI display
- * This method runs synchronously and returns all locally available filters
- * organized by their filterType
- *
- * @return NSDictionary with filter types as keys and arrays of filters as
- * values
- */
-- (NSDictionary<NSString*, NSArray<NSDictionary*>*>*)getInitialFilters;
-
-/**
- * Get all local filters organized by type.
- * Scans "Nosmai_Filters" directory for subdirectories.
+ * Get ALL local filters organized by type — the single grouped accessor.
+ * Scans complete three-file entries in the "nosmai_filters" directory:
+ * <name>.nosmai, <name>_manifest.json, and <name>_preview.png. Discovery reads
+ * only external metadata and never decrypts a .nosmai package.
+ * Keys: filter / effect / beauty_effect / background.
  *
  * @return A dictionary with filterType as keys and arrays of filters as values.
  */
-- (NSDictionary<NSString*, NSArray<NSDictionary*>*>*)getAllLocalFilters;
+- (NSDictionary<NSString*, NSArray<NSDictionary*>*>*)getAllFilters;
+
+/**
+ * All local filters as typed NosmaiFilterInfo objects (recommended). No magic
+ * string keys — each item exposes name/type/path/preview via typed getters.
+ * The dictionary getAllFilters/getLocal* methods stay for Flutter/RN bridges;
+ * each NosmaiFilterInfo can reproduce its map via -dictionaryRepresentation.
+ * @return NSArray of NosmaiFilterInfo (all local filters, every type).
+ */
+- (NSArray<NosmaiFilterInfo*>*)getFilters;
+
+/**
+ * Local filters of a single NosmaiFilterType only, as typed NosmaiFilterInfo.
+ * @return NSArray of NosmaiFilterInfo whose .type matches.
+ */
+- (NSArray<NosmaiFilterInfo*>*)getFiltersOfType:(NosmaiFilterType)type;
+
+/**
+ * Development-only asynchronous discovery of every bundled .nosmai package.
+ * Packages without external manifest/preview companions are still returned.
+ * Missing metadata may require package decryption, so completion is always
+ * delivered asynchronously on the main queue.
+ */
+- (void)getDebugFiltersWithCompletion:
+    (void (^)(NSArray<NosmaiFilterInfo*>* filters,
+              NSError* _Nullable error))completion;
+
+/**
+ * Development-only discovery filtered to one NosmaiFilterType.
+ */
+- (void)getDebugFiltersOfType:(NosmaiFilterType)type
+                   completion:
+                       (void (^)(NSArray<NosmaiFilterInfo*>* filters,
+                                 NSError* _Nullable error))completion;
 
 /**
  * Get local filters of type "filter" only.

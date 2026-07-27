@@ -237,6 +237,19 @@
   else if ([@"applyFilter" isEqualToString:method]) {
     [self handleApplyFilter:call result:result];
   }
+  else if ([@"getActiveEffects" isEqualToString:method] ||
+           [@"getCurrentPipelineState" isEqualToString:method]) {
+    [self handleGetCurrentPipelineState:call result:result];
+  }
+  else if ([@"getActiveFilterInfo" isEqualToString:method]) {
+    [self handleGetActiveFilterInfo:call result:result];
+  }
+  else if ([@"getActiveEffectInfo" isEqualToString:method]) {
+    [self handleGetActiveEffectInfo:call result:result];
+  }
+  else if ([@"removeEffect" isEqualToString:method]) {
+    [self handleRemoveEffect:call result:result];
+  }
   else if ([@"downloadCloudFilter" isEqualToString:method]) {
     [self handleDownloadCloudFilter:call result:result];
   }
@@ -369,6 +382,9 @@
   }
   else if ([@"setBackgroundSegmentation" isEqualToString:method]) {
     [self handleSetBackgroundSegmentation:call result:result];
+  }
+  else if ([@"clearBackgroundSegmentation" isEqualToString:method]) {
+    [self handleClearBackgroundSegmentation:call result:result];
   }
   else {
     result(FlutterMethodNotImplemented);
@@ -1701,10 +1717,11 @@
 
   dispatch_semaphore_wait(self.filterOperationSemaphore, DISPATCH_TIME_FOREVER);
 
-  @try {
-    [[NosmaiCore shared].effects removeAllEffects];
-    dispatch_semaphore_signal(self.filterOperationSemaphore);
-    result(nil);
+	  @try {
+	    [[NosmaiCore shared].effects removeAllEffects];
+	    dispatch_semaphore_signal(self.filterOperationSemaphore);
+	    [self emitPipelineStateToFlutter];
+	    result(nil);
   } @catch (NSException *exception) {
     dispatch_semaphore_signal(self.filterOperationSemaphore);
     result([FlutterError errorWithCode:@"REMOVE_FILTERS_ERROR"
@@ -1721,9 +1738,10 @@
     return;
   }
 
-  @try {
-    [[NosmaiCore shared].effects clearAREffect];
-    result(nil);
+	  @try {
+	    [[NosmaiCore shared].effects clearAREffect];
+	    [self emitPipelineStateToFlutter];
+	    result(nil);
   } @catch (NSException *exception) {
     result([FlutterError errorWithCode:@"CLEAR_AR_EFFECT_ERROR"
                                message:exception.reason
@@ -1739,9 +1757,10 @@
     return;
   }
 
-  @try {
-    [[NosmaiCore shared].effects clearFilter];
-    result(nil);
+	  @try {
+	    [[NosmaiCore shared].effects clearFilter];
+	    [self emitPipelineStateToFlutter];
+	    result(nil);
   } @catch (NSException *exception) {
     result([FlutterError errorWithCode:@"CLEAR_FILTER_ERROR"
                                message:exception.reason
@@ -1757,9 +1776,10 @@
     return;
   }
 
-  @try {
-    [[NosmaiCore shared].effects clearAll];
-    result(nil);
+	  @try {
+	    [[NosmaiCore shared].effects clearAll];
+	    [self emitPipelineStateToFlutter];
+	    result(nil);
   } @catch (NSException *exception) {
     result([FlutterError errorWithCode:@"CLEAR_ALL_ERROR"
                                message:exception.reason
@@ -1949,8 +1969,9 @@
   [[NosmaiCore shared].effects applyEffect:effectPath completion:^(BOOL success, NSError *error) {
     dispatch_semaphore_signal(self.filterOperationSemaphore);
 
-    if (success) {
-      result(@YES);
+	    if (success) {
+	      [self emitPipelineStateToFlutter];
+	      result(@YES);
     } else {
       NSString *errorMessage = error ? error.localizedDescription : @"Failed to apply effect";
       NSString *errorDetails = [NSString stringWithFormat:@"Effect path: %@", effectPath];
@@ -1980,11 +2001,12 @@
 
   dispatch_semaphore_wait(self.filterOperationSemaphore, DISPATCH_TIME_FOREVER);
 
-  [[NosmaiCore shared].effects applyFilter:filterPath completion:^(BOOL success, NSError *error) {
+  [[NosmaiCore shared].effects applyEffect:filterPath completion:^(BOOL success, NSError *error) {
     dispatch_semaphore_signal(self.filterOperationSemaphore);
 
-    if (success) {
-      result(@YES);
+	    if (success) {
+	      [self emitPipelineStateToFlutter];
+	      result(@YES);
     } else {
       NSString *errorMessage = error ? error.localizedDescription : @"Failed to apply filter";
       NSString *errorDetails = [NSString stringWithFormat:@"Filter path: %@", filterPath];
@@ -1993,6 +2015,268 @@
                                  details:errorDetails]);
     }
   }];
+}
+
+- (NSString *)pipelineModeName:(NSInteger)mode {
+  switch (mode) {
+    case NosmaiPipelineModeEffectsFilters:
+      return @"effectsFilters";
+    case NosmaiPipelineModeFiltersBackground:
+      return @"filtersBackground";
+    case NosmaiPipelineModeBeautyFilters:
+      return @"beautyFilters";
+    case NosmaiPipelineModeIdle:
+    default:
+      return @"idle";
+  }
+}
+
+- (NSDictionary *)dictionaryFromBridgeObject:(id)object {
+  if (!object) return nil;
+  SEL selector = NSSelectorFromString(@"dictionaryRepresentation");
+  if (![object respondsToSelector:selector]) return nil;
+
+  NSDictionary *(*function)(id, SEL) =
+      (NSDictionary *(*)(id, SEL))[object methodForSelector:selector];
+  id value = function(object, selector);
+  return [value isKindOfClass:[NSDictionary class]] ? value : nil;
+}
+
+- (NSDictionary *)minimalFilterInfoForPath:(NSString *)path filterType:(NSString *)filterType {
+  if (path.length == 0) return nil;
+  NSString *fileName = [[path lastPathComponent] stringByDeletingPathExtension];
+  return @{
+    @"id": fileName ?: @"",
+    @"name": fileName ?: @"",
+    @"displayName": fileName ?: @"",
+    @"path": path,
+    @"effectPath": path,
+    @"filterType": filterType ?: @"effect",
+    @"type": @"local",
+    @"isDownloaded": @YES
+  };
+}
+
+- (NSDictionary *)localFilterInfoForPath:(NSString *)path {
+  if (path.length == 0) return nil;
+  NSString *targetPath = [path stringByStandardizingPath];
+
+  @try {
+    NSArray<NSDictionary *> *filters = [self sanitizeFiltersForFlutter:[self getFlutterLocalFilters]];
+    for (NSDictionary *filter in filters) {
+      NSArray *candidateKeys = @[@"path", @"localPath", @"effectPath"];
+      for (NSString *key in candidateKeys) {
+        id value = filter[key];
+        if (![value isKindOfClass:[NSString class]]) continue;
+        NSString *candidatePath = [(NSString *)value stringByStandardizingPath];
+        if ([candidatePath isEqualToString:targetPath]) {
+          return filter;
+        }
+      }
+    }
+  } @catch (NSException *exception) {
+    return nil;
+  }
+
+  return nil;
+}
+
+- (NSDictionary *)activeInfoForSelector:(NSString *)selectorName
+                           fallbackPath:(NSString *)path
+                             filterType:(NSString *)filterType {
+  id effects = [NosmaiSDK sharedInstance];
+  SEL selector = NSSelectorFromString(selectorName);
+  if ([effects respondsToSelector:selector]) {
+    id (*function)(id, SEL) = (id (*)(id, SEL))[effects methodForSelector:selector];
+    NSDictionary *map = [self dictionaryFromBridgeObject:function(effects, selector)];
+    if (map) return map;
+  }
+  NSDictionary *localInfo = [self localFilterInfoForPath:path];
+  if (localInfo) return localInfo;
+  return [self minimalFilterInfoForPath:path filterType:filterType];
+}
+
+- (NSDictionary *)pipelineStateMapForFlutter:(NosmaiPipelineState *)state {
+  NSMutableDictionary *map = nil;
+  NSDictionary *nativeMap = [self dictionaryFromBridgeObject:state];
+  if (nativeMap) {
+    map = [nativeMap mutableCopy];
+  } else {
+    NSInteger mode = state ? state.mode : NosmaiPipelineModeIdle;
+    NSString *filterPath = state.activeFilterPath;
+    NSString *effectPath = state.activeEffectPath;
+    BOOL hasManualBackground = state.activeBackgroundConfig != nil;
+    BOOL hasBackground = hasManualBackground;
+    @try {
+      hasBackground = [[NosmaiCore shared].effects isBackgroundSegmentationActive];
+    } @catch (NSException *exception) {
+      hasBackground = hasManualBackground;
+    }
+
+    map = [@{
+      @"mode": @(mode),
+      @"modeName": [self pipelineModeName:mode],
+      @"activeFilterPath": filterPath ?: [NSNull null],
+      @"activeEffectPath": effectPath ?: [NSNull null],
+      @"activeBackgroundPath": [NSNull null],
+      @"activeBackgroundPackagePath": [NSNull null],
+      @"hasBackground": @(hasBackground),
+      @"backgroundActive": @(hasBackground),
+      @"backgroundSource": hasBackground ? @1 : @0,
+      @"backgroundSourceName": hasBackground ? @"manual" : @"none",
+      @"hasBeautyEffect": @NO,
+      @"hasBuiltInBeauty": @([[NosmaiCore shared].effects hasAnyBeautyEffect]),
+      @"hasManualBackground": @(hasManualBackground),
+      @"hasManualBackgroundConfig": @(hasManualBackground)
+    } mutableCopy];
+  }
+
+  NSString *activeFilterPath = [map[@"activeFilterPath"] isKindOfClass:[NSString class]]
+      ? map[@"activeFilterPath"]
+      : nil;
+  NSString *activeEffectPath = [map[@"activeEffectPath"] isKindOfClass:[NSString class]]
+      ? map[@"activeEffectPath"]
+      : nil;
+
+  if (!map[@"activeBackgroundPath"] || [map[@"activeBackgroundPath"] isKindOfClass:[NSNull class]]) {
+    map[@"activeBackgroundPath"] = map[@"activeBackgroundPackagePath"] ?: [NSNull null];
+  }
+  if (!map[@"hasBackground"] || [map[@"hasBackground"] isKindOfClass:[NSNull class]]) {
+    map[@"hasBackground"] = map[@"backgroundActive"] ?: @NO;
+  }
+  if (!map[@"hasManualBackground"] || [map[@"hasManualBackground"] isKindOfClass:[NSNull class]]) {
+    map[@"hasManualBackground"] = map[@"hasManualBackgroundConfig"] ?: @NO;
+  }
+
+  map[@"activeFilterInfo"] =
+      [self activeInfoForSelector:@"activeFilterInfo"
+                     fallbackPath:activeFilterPath
+                       filterType:@"filter"] ?: [NSNull null];
+  map[@"activeEffectInfo"] =
+      [self activeInfoForSelector:@"activeEffectInfo"
+                     fallbackPath:activeEffectPath
+                       filterType:@"effect"] ?: [NSNull null];
+  if (!map[@"hasBuiltInBeauty"] || [map[@"hasBuiltInBeauty"] isKindOfClass:[NSNull class]]) {
+    map[@"hasBuiltInBeauty"] = map[@"hasBeautyEffect"] ?: @NO;
+  }
+  NSDictionary *activeEffectInfo = [map[@"activeEffectInfo"] isKindOfClass:[NSDictionary class]]
+      ? map[@"activeEffectInfo"]
+      : nil;
+  NSString *activeEffectType = [self normalizeLocalFilterTypeForFlutter:activeEffectInfo[@"filterType"]];
+  map[@"hasBeautyEffect"] = @([activeEffectType isEqualToString:@"beauty_effect"]);
+  return map;
+}
+
+- (void)emitPipelineStateToFlutter {
+  if (!self.isInitialized) return;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    @try {
+      NosmaiPipelineState *state = [[NosmaiCore shared].effects currentPipelineState];
+      [self.channel invokeMethod:@"onActiveEffectsChanged"
+                       arguments:[self pipelineStateMapForFlutter:state]];
+    } @catch (NSException *exception) {
+      // State events are best-effort.
+    }
+  });
+}
+
+- (void)handleGetCurrentPipelineState:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before reading active effects"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    NosmaiPipelineState *state = [[NosmaiCore shared].effects currentPipelineState];
+    result([self pipelineStateMapForFlutter:state]);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"ACTIVE_EFFECTS_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleGetActiveFilterInfo:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before reading active filter"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    NosmaiPipelineState *state = [[NosmaiCore shared].effects currentPipelineState];
+    result([self activeInfoForSelector:@"activeFilterInfo"
+                          fallbackPath:state.activeFilterPath
+                            filterType:@"filter"]);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"ACTIVE_FILTER_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleGetActiveEffectInfo:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before reading active effect"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    NosmaiPipelineState *state = [[NosmaiCore shared].effects currentPipelineState];
+    result([self activeInfoForSelector:@"activeEffectInfo"
+                          fallbackPath:state.activeEffectPath
+                            filterType:@"effect"]);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"ACTIVE_EFFECT_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleRemoveEffect:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before removing effects"
+                               details:nil]);
+    return;
+  }
+
+  NSDictionary *rawFilter = nil;
+  if ([call.arguments isKindOfClass:[NSDictionary class]]) {
+    id value = ((NSDictionary *)call.arguments)[@"filter"];
+    rawFilter = [value isKindOfClass:[NSDictionary class]]
+        ? (NSDictionary *)value
+        : (NSDictionary *)call.arguments;
+  }
+
+  if (!rawFilter) {
+    result([FlutterError errorWithCode:@"INVALID_FILTER"
+                               message:@"A filter map is required"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    NSMutableDictionary *filterMap = [rawFilter mutableCopy];
+    if (!filterMap[@"filterType"]) {
+      id rawType = filterMap[@"sourceType"] ?: filterMap[@"filterCategory"];
+      filterMap[@"filterType"] = [self normalizeLocalFilterTypeForFlutter:rawType];
+    }
+    filterMap[@"filterType"] = [self normalizeLocalFilterTypeForFlutter:filterMap[@"filterType"]];
+    NosmaiFilterInfo *info = [NosmaiFilterInfo filterInfoWithDictionary:filterMap];
+    [[NosmaiSDK sharedInstance] removeEffectInfo:info];
+    [self emitPipelineStateToFlutter];
+    result(@YES);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"REMOVE_EFFECT_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
 }
 
 - (void)handleDownloadCloudFilter:(FlutterMethodCall*)call result:(FlutterResult)result {
@@ -2473,7 +2757,7 @@
 
   @try {
     NSArray<NSDictionary *> *allFilters = [self getFlutterLocalFilters];
-    NSArray<NSDictionary *> *beautyEffects = [self filterLocalFiltersByType:allFilters filterType:@"beautyEffect"];
+    NSArray<NSDictionary *> *beautyEffects = [self filterLocalFiltersByType:allFilters filterType:@"beauty_effect"];
     NSArray<NSDictionary *> *sanitizedBeautyEffects = [self sanitizeFiltersForFlutter:beautyEffects];
     result(sanitizedBeautyEffects);
   } @catch (NSException *exception) {
@@ -3509,7 +3793,19 @@
     return NO;
 }
 
+#pragma mark - NosmaiEffectsDelegate
+
+- (void)nosmaiEffectsDidChangePipelineState:(NosmaiPipelineState *)state {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [self.channel invokeMethod:@"onActiveEffectsChanged"
+                     arguments:[self pipelineStateMapForFlutter:state]];
+  });
+}
+
 - (void)dealloc {
+  if ([NosmaiCore shared].effects.delegate == self) {
+    [[NosmaiCore shared].effects setDelegate:nil];
+  }
   if (self.recordingProgressTimer) {
     [self.recordingProgressTimer invalidate];
     self.recordingProgressTimer = nil;
@@ -4217,12 +4513,32 @@ static dispatch_once_t _flipCIContextOnceToken;
       return;
     }
 
-    // Apply the configuration
-    [[NosmaiCore shared].effects setBackgroundSegmentation:config];
-    result(@(YES));
+	    // Apply the configuration
+	    [[NosmaiCore shared].effects setBackgroundSegmentation:config];
+	    [self emitPipelineStateToFlutter];
+	    result(@(YES));
 
   } @catch (NSException *exception) {
     result([FlutterError errorWithCode:@"BACKGROUND_SEGMENTATION_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+- (void)handleClearBackgroundSegmentation:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before clearing background segmentation"
+                               details:nil]);
+    return;
+  }
+
+	  @try {
+	    [[NosmaiCore shared].effects clearBackgroundSegmentation];
+	    [self emitPipelineStateToFlutter];
+	    result(@(YES));
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"BACKGROUND_SEGMENTATION_CLEAR_ERROR"
                                message:exception.reason
                                details:exception.userInfo]);
   }

@@ -98,14 +98,34 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
 
   // New Advanced Features
 
-  /// Apply AR effect (.nosmai file) - clears beauty/background
+  /// Apply any external `.nosmai` package through native manifest routing.
   Future<bool> applyEffect(String effectPath) {
     throw UnimplementedError('applyEffect() has not been implemented.');
   }
 
-  /// Apply regular filter (.nosmai file) - preserves beauty/background
+  /// Legacy alias for applying external `.nosmai` packages.
   Future<bool> applyFilter(String filterPath) {
     throw UnimplementedError('applyFilter() has not been implemented.');
+  }
+
+  /// Read the currently active `.nosmai` packages.
+  Future<NosmaiActiveEffects> getActiveEffects() {
+    throw UnimplementedError('getActiveEffects() has not been implemented.');
+  }
+
+  /// Active color-filter slot metadata, if available.
+  Future<NosmaiFilter?> getActiveFilterInfo() {
+    throw UnimplementedError('getActiveFilterInfo() has not been implemented.');
+  }
+
+  /// Active AR slot metadata. This may be an effect or beauty_effect.
+  Future<NosmaiFilter?> getActiveEffectInfo() {
+    throw UnimplementedError('getActiveEffectInfo() has not been implemented.');
+  }
+
+  /// Remove a specific external package using its manifest type.
+  Future<bool> removeEffect(NosmaiFilter filter) {
+    throw UnimplementedError('removeEffect() has not been implemented.');
   }
 
   /// Get cloud filters with optional pagination support
@@ -168,7 +188,7 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
     throw UnimplementedError('getLocalBackgrounds() has not been implemented.');
   }
 
-  /// Get local beauty effects with filterType "beautyEffect"
+  /// Get local beauty effects with filterType "beauty_effect"
   Future<List<dynamic>> getLocalBeautyEffects() {
     throw UnimplementedError(
         'getLocalBeautyEffects() has not been implemented.');

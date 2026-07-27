@@ -132,6 +132,60 @@ enum NosmaiErrorType {
 /// SDK state enumeration
 enum NosmaiSdkState { uninitialized, initializing, ready, error }
 
+/// High-level state of active `.nosmai` packages.
+enum NosmaiActiveEffectsMode {
+  idle,
+  effectsFilters,
+  filtersBackground,
+  beautyFilters,
+  beautyBackground,
+  unknown;
+
+  static NosmaiActiveEffectsMode fromString(String? value) {
+    switch (value?.trim()) {
+      case 'idle':
+        return NosmaiActiveEffectsMode.idle;
+      case 'effectsFilters':
+        return NosmaiActiveEffectsMode.effectsFilters;
+      case 'filtersBackground':
+        return NosmaiActiveEffectsMode.filtersBackground;
+      case 'beautyFilters':
+        return NosmaiActiveEffectsMode.beautyFilters;
+      case 'beautyBackground':
+        return NosmaiActiveEffectsMode.beautyBackground;
+      default:
+        return NosmaiActiveEffectsMode.unknown;
+    }
+  }
+}
+
+/// Owner of the currently active background, if any.
+enum NosmaiActiveBackgroundSource {
+  none,
+  manual,
+  filter,
+  package,
+  effect,
+  unknown;
+
+  static NosmaiActiveBackgroundSource fromString(String? value) {
+    switch (value?.trim()) {
+      case 'none':
+        return NosmaiActiveBackgroundSource.none;
+      case 'manual':
+        return NosmaiActiveBackgroundSource.manual;
+      case 'filter':
+        return NosmaiActiveBackgroundSource.filter;
+      case 'package':
+        return NosmaiActiveBackgroundSource.package;
+      case 'effect':
+        return NosmaiActiveBackgroundSource.effect;
+      default:
+        return NosmaiActiveBackgroundSource.unknown;
+    }
+  }
+}
+
 /// Flash mode enumeration
 enum NosmaiFlashMode { off, on, auto }
 

@@ -4,8 +4,6 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../types/enums.dart';
@@ -35,6 +33,9 @@ class NosmaiFlutter {
 
   /// Stream controller for license status events (lazy initialization)
   StreamController<NosmaiLicenseStatus>? _licenseStatusController;
+
+  /// Stream controller for active .nosmai package snapshots
+  StreamController<NosmaiActiveEffects>? _activeEffectsController;
 
   /// Whether the SDK has been initialized
   bool _isInitialized = false;
@@ -84,6 +85,16 @@ class NosmaiFlutter {
     return _licenseStatusController!.stream;
   }
 
+  /// Stream of currently active `.nosmai` packages.
+  ///
+  /// Use this to keep selected filter/effect/background UI in sync with the
+  /// native SDK.
+  Stream<NosmaiActiveEffects> get onActiveEffectsChanged {
+    _activeEffectsController ??=
+        StreamController<NosmaiActiveEffects>.broadcast();
+    return _activeEffectsController!.stream;
+  }
+
   // Internal dispatchers for native callbacks
   static void dispatchNativeError(NosmaiError error) {
     final inst = NosmaiFlutter.instance;
@@ -109,6 +120,13 @@ class NosmaiFlutter {
     inst._licenseStatusController ??=
         StreamController<NosmaiLicenseStatus>.broadcast();
     inst._licenseStatusController!.add(status);
+  }
+
+  static void dispatchNativeActiveEffects(NosmaiActiveEffects state) {
+    final inst = NosmaiFlutter.instance;
+    inst._activeEffectsController ??=
+        StreamController<NosmaiActiveEffects>.broadcast();
+    inst._activeEffectsController!.add(state);
   }
 
   /// Whether the SDK is initialized
@@ -243,16 +261,16 @@ class NosmaiFlutter {
     }
   }
 
-  /// Apply a .nosmai AR effect file
+  /// Apply any external `.nosmai` package.
   ///
-  /// This method applies AR effects like face masks, 3D overlays, etc.
-  /// **Note:** This will clear any active beauty effects and background segmentation
-  /// (unless the effect specifically allows them).
+  /// This is the unified production apply method for `filter`, `effect`,
+  /// `beauty_effect`, and `background` packages. The native SDK reads the
+  /// internal manifest and routes the package to the correct render slot.
   ///
-  /// Use [applyFilter] instead if you want to apply color grading/LUT filters
-  /// that preserve beauty effects and background segmentation.
+  /// Use the returned value for the apply result, and use
+  /// [onActiveEffectsChanged] / [getActiveEffects] to update selected UI.
   ///
-  /// [effectPath] - Path to the .nosmai AR effect file
+  /// [effectPath] - Local path or bundled asset path to the `.nosmai` package.
   ///
   /// Returns true if successful, false otherwise.
   Future<bool> applyEffect(String effectPath) async {
@@ -260,14 +278,10 @@ class NosmaiFlutter {
     return await NosmaiFlutterPlatform.instance.applyEffect(effectPath);
   }
 
-  /// Apply a .nosmai regular filter file
+  /// Legacy alias for applying external `.nosmai` packages.
   ///
-  /// This method applies regular filters like color grading, LUTs, basic effects.
-  /// **Note:** This does NOT clear AR effects, beauty effects, or background segmentation.
-  /// Filters can be layered on top of existing effects.
-  ///
-  /// Use [applyEffect] instead if you want to apply AR effects that may need
-  /// exclusive control of the rendering pipeline.
+  /// Prefer [applyEffect] for new code. This method is kept for source
+  /// compatibility and routes through the same native unified package path.
   ///
   /// [filterPath] - Path to the .nosmai filter file
   ///
@@ -275,6 +289,52 @@ class NosmaiFlutter {
   Future<bool> applyFilter(String filterPath) async {
     _checkInitialized();
     return await NosmaiFlutterPlatform.instance.applyFilter(filterPath);
+  }
+
+  /// Read the currently active `.nosmai` packages.
+  ///
+  /// Call this once when opening a screen, then keep the UI updated with
+  /// [onActiveEffectsChanged].
+  Future<NosmaiActiveEffects> getActiveEffects() async {
+    _checkInitialized();
+    try {
+      return await NosmaiFlutterPlatform.instance.getActiveEffects();
+    } on PlatformException catch (e) {
+      throw NosmaiError.filter(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to get active effects',
+        details: e.details?.toString(),
+      );
+    } catch (_) {
+      return NosmaiActiveEffects.idle();
+    }
+  }
+
+  /// Active color-filter slot metadata, if available.
+  Future<NosmaiFilter?> getActiveFilterInfo() async {
+    _checkInitialized();
+    return await NosmaiFlutterPlatform.instance.getActiveFilterInfo();
+  }
+
+  /// Active AR slot metadata. This may be an `effect` or `beauty_effect`.
+  Future<NosmaiFilter?> getActiveEffectInfo() async {
+    _checkInitialized();
+    return await NosmaiFlutterPlatform.instance.getActiveEffectInfo();
+  }
+
+  /// Active beauty package metadata, if the active AR slot is `beauty_effect`.
+  Future<NosmaiFilter?> getActiveBeautyEffectInfo() async {
+    final activeEffect = await getActiveEffectInfo();
+    if (activeEffect == null) return null;
+    return activeEffect.isBeautyEffect ? activeEffect : null;
+  }
+
+  /// Remove a specific external package using its manifest type.
+  ///
+  /// The native SDK chooses the matching slot from [filter.sourceType].
+  Future<bool> removeEffect(NosmaiFilter filter) async {
+    _checkInitialized();
+    return await NosmaiFlutterPlatform.instance.removeEffect(filter);
   }
 
   /// Get list of available cloud filters with optional pagination support
@@ -427,7 +487,7 @@ class NosmaiFlutter {
 
   /// Get production local .nosmai filters.
   ///
-  /// Production filters should use the manifest-based structure:
+  /// Flutter production filters should use the manifest-based structure:
   /// `assets/nosmai_filters/{filter_name}/`.
   ///
   /// [forceRefresh] - If true, clears the cache and reloads filters from disk
@@ -445,16 +505,8 @@ class NosmaiFlutter {
               NosmaiFilter.fromMap(Map<String, dynamic>.from(filter)))
           .toList();
 
-      // Show guidance when only debug-style loose filters are bundled.
-      if (filterList.isEmpty) {
-        await _checkAndWarnDebugFilterStructure();
-      }
-
       return filterList;
     } on PlatformException catch (e) {
-      // Show guidance when only debug-style loose filters are bundled.
-      await _checkAndWarnDebugFilterStructure();
-
       throw NosmaiError.filter(
         type: _parseErrorType(e.code),
         message: e.message ?? 'Failed to get local filters',
@@ -584,7 +636,7 @@ class NosmaiFlutter {
 
   /// Get list of local beauty effects
   ///
-  /// Returns only filters with filterType "beautyEffect".
+  /// Returns only filters with filterType "beauty_effect".
   /// These are preset beauty filter combinations.
   ///
   /// Example:
@@ -2080,11 +2132,13 @@ class NosmaiFlutter {
     _downloadProgressController?.close();
     _recordingProgressController?.close();
     _licenseStatusController?.close();
+    _activeEffectsController?.close();
 
     _errorController = null;
     _downloadProgressController = null;
     _recordingProgressController = null;
     _licenseStatusController = null;
+    _activeEffectsController = null;
   }
 
   /// Internal async cleanup
@@ -2154,60 +2208,6 @@ class NosmaiFlutter {
     return operation.whenComplete(() {
       _activeOperations.remove(operation);
     });
-  }
-
-  /// Check if debug filter assets exist and print guidance.
-  Future<void> _checkAndWarnDebugFilterStructure() async {
-    try {
-      final hasDebugFilters = await _hasDebugFilterStructure();
-      if (hasDebugFilters) {
-        _debugPrintDebugFilterStructureGuidance();
-      }
-    } catch (e) {
-      // Silently ignore errors while checking optional debug assets.
-    }
-  }
-
-  /// Check if "assets/filters/" contains loose .nosmai debug files.
-  Future<bool> _hasDebugFilterStructure() async {
-    try {
-      final manifestContent =
-          await PlatformAssetBundle().loadString('AssetManifest.json');
-      final Map<String, dynamic> manifestMap = Map<String, dynamic>.from(
-          const JsonCodec().decode(manifestContent) as Map);
-
-      // Check if any asset starts with 'assets/filters/' and ends with '.nosmai'.
-      final hasDebugFilters = manifestMap.keys.any((String key) =>
-          key.startsWith('assets/filters/') && key.endsWith('.nosmai'));
-
-      return hasDebugFilters;
-    } catch (e) {
-      return false;
-    }
-  }
-
-  static void _debugPrintDebugFilterStructureGuidance() {
-    if (kReleaseMode) return;
-    debugPrint('''
-╔════════════════════════════════════════════════════════════════════════╗
-║                    ⚠️  DEBUG FILTER STRUCTURE DETECTED                ║
-╠════════════════════════════════════════════════════════════════════════╣
-║                                                                        ║
-║  Filters were found in "assets/filters/".                             ║
-║                                                                        ║
-║  This path is supported by getDebugFilters() for development/testing. ║
-║  Production filter listing uses the manifest-based structure below.   ║
-║                                                                        ║
-║  Production structure:                                                ║
-║        assets/nosmai_filters/{filter_name}/                           ║
-║          ├── {filter_name}_manifest.json                              ║
-║          ├── {filter_name}_preview.png                                ║
-║          └── {filter_name}.nosmai                                     ║
-║                                                                        ║
-║  Use getDebugFilters() when intentionally testing loose .nosmai files.║
-║                                                                        ║
-╚════════════════════════════════════════════════════════════════════════╝
-''');
   }
 
   /// Helper function to parse error type from platform error code

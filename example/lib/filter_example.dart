@@ -118,7 +118,7 @@ class _MetadataFilterExampleState extends State<MetadataFilterExample> {
       final filterPath = await _getFilterPath(filter);
 
       if (filterPath != null) {
-        await _nosmai.applyFilter(filterPath);
+        await _nosmai.applyEffect(filterPath);
         setState(() {
           _currentFilterName = filter.displayName;
         });
