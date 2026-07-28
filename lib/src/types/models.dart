@@ -21,6 +21,12 @@ int? _parseIntSafely(dynamic value) {
   return null;
 }
 
+double? _parseDoubleSafely(dynamic value) {
+  if (value == null) return null;
+  if (value is num) return value.toDouble();
+  return double.tryParse(value.toString());
+}
+
 bool _parseBoolSafely(dynamic value) {
   if (value == null) return false;
   if (value is bool) return value;
@@ -629,13 +635,27 @@ class NosmaiPaginationInfo {
 class FilterParameter {
   final String name;
   final String type;
+  final String displayName;
+  final String description;
+  final dynamic currentValue;
   final dynamic defaultValue;
+  final bool hasRange;
+  final double? minValue;
+  final double? maxValue;
+  final List<String> options;
   final int passId;
 
   const FilterParameter({
     required this.name,
     required this.type,
+    this.displayName = '',
+    this.description = '',
+    this.currentValue,
     required this.defaultValue,
+    this.hasRange = false,
+    this.minValue,
+    this.maxValue,
+    this.options = const [],
     required this.passId,
   });
 
@@ -643,7 +663,18 @@ class FilterParameter {
     return FilterParameter(
       name: map['name']?.toString() ?? '',
       type: map['type']?.toString() ?? 'float',
+      displayName:
+          map['displayName']?.toString() ?? map['name']?.toString() ?? '',
+      description: map['description']?.toString() ?? '',
+      currentValue: map['currentValue'] ?? map['defaultValue'],
       defaultValue: map['defaultValue'],
+      hasRange: map['hasRange'] == true,
+      minValue: _parseDoubleSafely(map['minValue'] ?? map['min']),
+      maxValue: _parseDoubleSafely(map['maxValue'] ?? map['max']),
+      options: (map['options'] as List<dynamic>?)
+              ?.map((value) => value.toString())
+              .toList(growable: false) ??
+          const [],
       passId: _parseIntSafely(map['passId']) ?? 0,
     );
   }
@@ -652,14 +683,21 @@ class FilterParameter {
     return {
       'name': name,
       'type': type,
+      'displayName': displayName,
+      'description': description,
+      'currentValue': currentValue,
       'defaultValue': defaultValue,
+      'hasRange': hasRange,
+      'minValue': minValue,
+      'maxValue': maxValue,
+      'options': options,
       'passId': passId,
     };
   }
 
   @override
   String toString() {
-    return 'FilterParameter(name: $name, type: $type, defaultValue: $defaultValue, passId: $passId)';
+    return 'FilterParameter(name: $name, type: $type, currentValue: $currentValue, defaultValue: $defaultValue, passId: $passId)';
   }
 }
 

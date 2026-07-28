@@ -5,6 +5,7 @@
 #import <SystemConfiguration/SystemConfiguration.h>
 #import <sys/socket.h>
 #import <netinet/in.h>
+#include <math.h>
 
 // NosmaiExternalProcessor interface
 @interface NosmaiExternalProcessor : NSObject
@@ -4130,21 +4131,15 @@
     for (NSDictionary* param in parameters) {
       NSMutableDictionary* flutterParam = [NSMutableDictionary dictionary];
 
-      // Extract parameter information
-      if (param[@"name"]) {
-        flutterParam[@"name"] = param[@"name"];
-      }
-
-      if (param[@"type"]) {
-        flutterParam[@"type"] = param[@"type"];
-      }
-
-      if (param[@"defaultValue"]) {
-        flutterParam[@"defaultValue"] = param[@"defaultValue"];
-      }
-
-      if (param[@"passId"]) {
-        flutterParam[@"passId"] = param[@"passId"];
+      NSArray<NSString*>* supportedKeys = @[
+        @"name", @"type", @"displayName", @"description", @"currentValue",
+        @"defaultValue", @"hasRange", @"minValue", @"maxValue", @"options",
+        @"passId"
+      ];
+      for (NSString* key in supportedKeys) {
+        if (param[key] != nil) {
+          flutterParam[key] = param[key];
+        }
       }
 
       [flutterParameters addObject:flutterParam];
@@ -4179,8 +4174,14 @@
     // Get parameter value from active effect using NosmaiSDK
     float value = [[NosmaiSDK sharedInstance] getEffectParameterValue:parameterName];
 
-    // Return the value as NSNumber
-    result(@(value));
+    if (!isfinite(value)) {
+      result([FlutterError errorWithCode:@"INVALID_PARAMETER"
+                                 message:[NSString stringWithFormat:
+                                     @"Parameter '%@' was not found", parameterName]
+                                 details:nil]);
+    } else {
+      result(@(value));
+    }
 
   } @catch (NSException *exception) {
     result([FlutterError errorWithCode:@"EFFECT_PARAMETER_ERROR"

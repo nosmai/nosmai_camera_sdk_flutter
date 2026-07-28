@@ -3850,18 +3850,32 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                     val stringVal = param.stringValue
                     val vectorVal = param.vectorValue
 
-                    val defaultValue: Any? = when (paramType) {
+                    val currentValue: Any? = when (paramType) {
                         "float" -> floatVal
-                        "int" -> intVal
+                        "int", "bool" -> intVal
                         "string" -> stringVal
                         "vector" -> vectorVal?.toList()
+                        else -> null
+                    }
+                    val defaultValue: Any? = when (paramType) {
+                        "float" -> param.defaultFloatValue
+                        "int", "bool" -> param.defaultIntValue
+                        "string" -> param.defaultStringValue
+                        "vector" -> param.defaultVectorValue?.toList()
                         else -> null
                     }
 
                     val paramMap = hashMapOf<String, Any?>(
                         "name" to paramName,
                         "type" to paramType,
+                        "displayName" to param.displayName,
+                        "description" to param.description,
+                        "currentValue" to currentValue,
                         "defaultValue" to defaultValue,
+                        "hasRange" to param.hasRange,
+                        "minValue" to param.minValue,
+                        "maxValue" to param.maxValue,
+                        "options" to param.options?.toList().orEmpty(),
                         "passId" to 0
                     )
                     paramsList.add(paramMap)
@@ -3889,7 +3903,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
             // Check if value is NaN (indicates error)
             if (value.isNaN()) {
-                result.success(0.0)
+                result.error("INVALID_PARAMETER", "Parameter '$parameterName' was not found", null)
             } else {
                 result.success(value.toDouble())
             }

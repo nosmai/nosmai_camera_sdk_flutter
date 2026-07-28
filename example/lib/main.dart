@@ -270,7 +270,7 @@ class _HomePageState extends State<HomePage> {
         const androidKey =
             'NOSMAI-941603cfbc98844ebfa3d970778dd92e6e2df8879aacc0be';
         const iosKey =
-            'NOSMAI-0b00d2cd8ea9d6f147ac71a48b99920c8d5e09f89896b227';
+            'NOSMAI-0b00d2cd8ea9d6f147ac71a48b99920c8d5e09f89896b227111';
         final initialized = await NosmaiFlutter.initialize(
             Platform.isIOS ? iosKey : androidKey);
         if (!initialized) {

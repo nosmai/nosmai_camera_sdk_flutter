@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nosmai_camera_sdk/src/platform/method_channel.dart';
 import 'package:nosmai_camera_sdk/src/types/enums.dart';
+import 'package:nosmai_camera_sdk/src/types/models.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -64,5 +65,29 @@ void main() {
             .having((error) => error.code, 'code', 'EFFECT_LOAD_ERROR'),
       ),
     );
+  });
+
+  test('filter parameter preserves current, default, range, and options', () {
+    final parameter = FilterParameter.fromMap({
+      'name': 'preset',
+      'type': 'string',
+      'displayName': 'Preset',
+      'description': 'Select a packaged preset',
+      'currentValue': 'soft',
+      'defaultValue': 'natural',
+      'hasRange': false,
+      'minValue': 0,
+      'maxValue': 1,
+      'options': ['natural', 'soft'],
+      'passId': 0,
+    });
+
+    expect(parameter.name, 'preset');
+    expect(parameter.displayName, 'Preset');
+    expect(parameter.currentValue, 'soft');
+    expect(parameter.defaultValue, 'natural');
+    expect(parameter.options, ['natural', 'soft']);
+    expect(parameter.minValue, 0.0);
+    expect(parameter.maxValue, 1.0);
   });
 }

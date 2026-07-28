@@ -1992,10 +1992,7 @@ class NosmaiFlutter {
   /// Get the current value of a specific parameter in the active effect
   ///
   /// Returns the current float value of the specified parameter.
-  /// Returns 0.0 if:
-  /// - Parameter is not found
-  /// - No effect is currently active
-  /// - An error occurs during retrieval
+  /// Throws [NosmaiError] if the parameter is not found or no effect is active.
   ///
   /// [parameterName] The name of the parameter to query
   ///
