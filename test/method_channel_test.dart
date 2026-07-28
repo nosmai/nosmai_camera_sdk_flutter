@@ -53,6 +53,16 @@ void main() {
     );
   });
 
+  test('cloud filters send the default catalog version', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'getCloudFilters');
+      expect(call.arguments['version'], '2.0.0');
+      return <String, dynamic>{'filters': <dynamic>[], 'pagination': null};
+    });
+
+    await platform.getCloudFiltersWithOptions();
+  });
+
   test('applyEffect propagates native apply failures', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       throw PlatformException(code: 'EFFECT_LOAD_ERROR');

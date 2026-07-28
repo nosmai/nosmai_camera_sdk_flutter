@@ -161,9 +161,12 @@ class NosmaiFlutter {
       instance._activeOperations.clear();
     }
 
-    if (instance._isInitialized) {
-      await instance.cleanup();
-    }
+    // Initialization is intentionally idempotent. Camera/live screens may both
+    // ensure the SDK is ready while a previous PlatformView is still finishing
+    // its asynchronous detach. Cleaning up here used to let that old teardown
+    // race with (and stop) the new preview, producing an intermittent black
+    // screen. Call cleanup() explicitly only when a real context reset is needed.
+    if (instance._isInitialized) return true;
 
     try {
       final success = await instance._trackOperation(
@@ -341,6 +344,7 @@ class NosmaiFlutter {
   ///
   /// **Pagination Parameters (all optional - backward compatible):**
   /// - [filterType]: Filter by type using [NosmaiCloudFilterType] enum (null = all types)
+  /// - [version]: Cloud filter compatibility version (default: version 2)
   /// - [page]: Page number to fetch (null = fetch all pages, legacy behavior)
   /// - [limit]: Number of items per page (default: 20)
   /// - [fetchAllPages]: If true, fetches all pages at once (default: true for backward compatibility)
@@ -392,6 +396,7 @@ class NosmaiFlutter {
   /// ```
   Future<List<NosmaiFilter>> getCloudFilters({
     NosmaiCloudFilterType? filterType,
+    NosmaiCloudFilterVersion version = NosmaiCloudFilterVersion.v2,
     int? page,
     int? limit,
     bool? fetchAllPages,
@@ -404,6 +409,7 @@ class NosmaiFlutter {
       final Map<String, dynamic> result =
           await NosmaiFlutterPlatform.instance.getCloudFiltersWithOptions(
         filterType: filterType,
+        version: version,
         page: page,
         limit: limit,
         fetchAllPages: shouldFetchAll,

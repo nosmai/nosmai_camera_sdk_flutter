@@ -140,6 +140,7 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
   /// - 'pagination': Pagination info (only when page is specified)
   Future<Map<String, dynamic>> getCloudFiltersWithOptions({
     NosmaiCloudFilterType? filterType,
+    NosmaiCloudFilterVersion version = NosmaiCloudFilterVersion.v2,
     int? page,
     int? limit,
     bool fetchAllPages = true,

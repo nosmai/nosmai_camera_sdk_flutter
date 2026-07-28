@@ -136,6 +136,7 @@ typedef NS_ENUM(NSInteger, NosmaiFilterType) {
 @interface NosmaiCloudFilterRequestOptions : NSObject <NSCopying>
 @property(nonatomic, assign) NSInteger page;
 @property(nonatomic, assign) NSInteger limit;
+@property(nonatomic, assign) NosmaiCloudFilterVersion version;
 /// Optional cloud category: effects, filter, bg, beauty_effect. Nil fetches all.
 @property(nonatomic, copy, nullable) NSString* filterType;
 @property(nonatomic, assign) BOOL fetchAllPages;

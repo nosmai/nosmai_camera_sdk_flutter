@@ -57,6 +57,7 @@ import com.nosmai.effect.NosmaiBackgroundSegmentationConfig
 import com.nosmai.effect.NosmaiEffectsEngine
 import com.nosmai.effect.api.NosmaiPreviewView
 import com.nosmai.effect.api.NosmaiCloud
+import com.nosmai.effect.api.NosmaiCloudFilterVersion
 import com.nosmai.effect.NosmaiFilterInfo
 import com.nosmai.effect.NosmaiPipelineState
 import com.nosmai.effect.internal.NosmaiFilter
@@ -96,6 +97,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     private var oesReadySurfaceTexture: SurfaceTexture? = null
     private var oesReadyView: NosmaiPreviewView? = null
     private var oesListenersBoundView: NosmaiPreviewView? = null
+    private var oesFirstFrameWatchdogGeneration: Long = 0
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val backgroundExecutor: ExecutorService = Executors.newCachedThreadPool()
     private val pipelineStateListener = NosmaiEffects.PipelineStateListener { state ->
@@ -186,6 +188,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 helper.setInputMode(Camera2Helper.InputMode.OES)
                 if (helper.isCameraOpened()) {
                     helper.reconfigurePreviewSurfaceTexture(surfaceTexture)
+                    armOesFirstFrameWatchdog(sourceView, surfaceTexture)
                 } else {
                     helper.setOesPreviewSurfaceTexture(surfaceTexture)
                 }
@@ -857,6 +860,13 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 }
             }
         } catch (_: Throwable) {}
+    }
+
+    private fun parseCloudFilterVersion(value: String?): NosmaiCloudFilterVersion {
+        return when (value?.trim()) {
+            "2.0.0", null, "" -> NosmaiCloudFilterVersion.V2
+            else -> throw IllegalArgumentException("Unsupported cloud filter version: $value")
+        }
     }
 
     private fun initializeSdk(act: Activity, key: String) {
@@ -2153,12 +2163,14 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         backgroundExecutor.execute {
             try {
                 val filterTypeArg = call.argument<String>("filterType")?.trim()?.takeIf { it.isNotEmpty() }
+                val versionArg = call.argument<String>("version")
                 val pageArg = call.argument<Number>("page")?.toInt()
                 val limitArg = call.argument<Number>("limit")?.toInt()
                 val fetchAllPagesArg = call.argument<Boolean>("fetchAllPages")
                 val query = NosmaiCloud.FilterQuery().apply {
                     page = (pageArg ?: 1).coerceAtLeast(1)
                     limit = (limitArg ?: 20).coerceAtLeast(1)
+                    version = parseCloudFilterVersion(versionArg)
                     filterType = normalizeCloudFilterType(filterTypeArg)
                     fetchAllPages = fetchAllPagesArg ?: (pageArg == null)
                     cleanupRemoved = false
@@ -3466,7 +3478,9 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         activityBinding?.addRequestPermissionsResultListener(this)
         val key = pendingLicenseKey
         if (key != null && !isSdkInitialized) {
-            try { initializeSdk(binding.activity, key) } catch (_: Throwable) {}
+            try {
+                initializeSdk(binding.activity, key)
+            } catch (_: Throwable) {}
             pendingLicenseKey = null
         }
     }
@@ -3487,6 +3501,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     }
 
     private fun stopCameraHelper(clearReference: Boolean) {
+        oesFirstFrameWatchdogGeneration++
         try {
             camera2Helper?.stopCamera()
         } catch (_: Throwable) {}
@@ -3501,6 +3516,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     private fun handleFirstVisibleCameraFrame() {
         if (!cameraReadyNotified) {
             cameraReadyNotified = true
+            oesFirstFrameWatchdogGeneration++
             runOnMain {
                 try {
                     Log.i(TAG, "Native camera ready; notifying Flutter")
@@ -3532,6 +3548,33 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 }
             } catch (_: Throwable) {}
         }
+    }
+
+    private fun armOesFirstFrameWatchdog(
+        sourceView: NosmaiPreviewView,
+        surfaceTexture: SurfaceTexture
+    ) {
+        val generation = ++oesFirstFrameWatchdogGeneration
+        mainHandler.postDelayed({
+            if (generation != oesFirstFrameWatchdogGeneration) return@postDelayed
+            if (!useOesCameraInput ||
+                sourceView !== previewView ||
+                surfaceTexture !== oesReadySurfaceTexture ||
+                !isProcessingActive ||
+                !isCameraRunning ||
+                isCameraPaused ||
+                isSwitchingCamera ||
+                cameraReadyNotified
+            ) {
+                return@postDelayed
+            }
+
+            Log.e(
+                TAG,
+                "No processed OES frame within timeout; recovering with YUV camera input"
+            )
+            fallbackToYuvCamera("OES first-frame timeout")
+        }, 2500)
     }
 
     private fun attachCameraFrameCallback(helper: Camera2Helper, pv: NosmaiPreviewView) {
@@ -3690,6 +3733,11 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                     val started = existingHelper.startCamera()
                     isCameraRunning = started
                     isCameraPaused = !started
+                    if (started && useOesCameraInput) {
+                        currentOesSurfaceTexture(pv)?.let {
+                            armOesFirstFrameWatchdog(pv, it)
+                        }
+                    }
                     if (!started && useOesCameraInput) {
                         fallbackToYuvCamera("OES camera restart failed")
                     }
@@ -3732,6 +3780,11 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             Log.i(TAG, "Camera helper start result=$started")
             isCameraRunning = started
             isCameraPaused = false
+            if (started && useOesCameraInput) {
+                currentOesSurfaceTexture(pv)?.let {
+                    armOesFirstFrameWatchdog(pv, it)
+                }
+            }
             if (!started && useOesCameraInput) {
                 fallbackToYuvCamera("OES camera start failed")
             }

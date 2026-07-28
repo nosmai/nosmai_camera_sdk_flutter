@@ -405,6 +405,7 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   @override
   Future<Map<String, dynamic>> getCloudFiltersWithOptions({
     NosmaiCloudFilterType? filterType,
+    NosmaiCloudFilterVersion version = NosmaiCloudFilterVersion.v2,
     int? page,
     int? limit,
     bool fetchAllPages = true,
@@ -412,6 +413,7 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
     try {
       final Map<String, dynamic> arguments = {
         'fetchAllPages': fetchAllPages,
+        'version': version.apiValue,
       };
 
       if (filterType != null) {

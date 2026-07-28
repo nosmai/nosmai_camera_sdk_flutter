@@ -160,6 +160,13 @@ extern NSString* const NosmaiPipelineStateUserInfoKey;
 #pragma mark - Configuration
 
 /**
+ * Cloud filter catalog compatibility version.
+ */
+typedef NS_ENUM(NSInteger, NosmaiCloudFilterVersion) {
+  NosmaiCloudFilterVersion2 = 0,
+};
+
+/**
  * Camera configuration
  */
 @interface NosmaiCameraConfig : NSObject

@@ -78,6 +78,17 @@ enum NosmaiLocalFilterType {
   }
 }
 
+/// Cloud filter catalog compatibility version.
+///
+/// Used with [getCloudFilters]. Version 2 is selected by default.
+enum NosmaiCloudFilterVersion {
+  /// Cloud filter catalog version 2.
+  v2('2.0.0');
+
+  final String apiValue;
+  const NosmaiCloudFilterVersion(this.apiValue);
+}
+
 /// Cloud filter type for API requests
 ///
 /// Used with [getCloudFilters] to fetch specific types of cloud filters.

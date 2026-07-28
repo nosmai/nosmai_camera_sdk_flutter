@@ -181,6 +181,7 @@ final allFilters = await nosmai.getCloudFilters();
 
 final page = await nosmai.getCloudFilters(
   filterType: NosmaiCloudFilterType.effects,
+  version: NosmaiCloudFilterVersion.v2,
   page: 1,
   limit: 20,
 );
@@ -191,6 +192,9 @@ final beautyEffects = await nosmai.getCloudFilters(
 
 final pagination = nosmai.lastPaginationInfo;
 ```
+
+`version` is optional. Cloud filter version 2 is used by default, so existing
+`getCloudFilters()` calls remain unchanged.
 
 Download and apply a cloud filter:
 

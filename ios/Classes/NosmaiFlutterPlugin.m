@@ -2379,17 +2379,26 @@
   // Extract pagination parameters from arguments (all optional for backward compatibility)
   NSDictionary *arguments = call.arguments;
   NSString *filterType = nil;
+  NSString *version = nil;
   NSNumber *page = nil;
   NSNumber *limit = nil;
   BOOL fetchAllPages = YES; // Default to YES for backward compatibility
 
   if (arguments && [arguments isKindOfClass:[NSDictionary class]]) {
     filterType = arguments[@"filterType"];
+    version = arguments[@"version"];
     page = arguments[@"page"];
     limit = arguments[@"limit"];
     if (arguments[@"fetchAllPages"] != nil) {
       fetchAllPages = [arguments[@"fetchAllPages"] boolValue];
     }
+  }
+
+  if (version.length > 0 && ![version isEqualToString:@"2.0.0"]) {
+    result([FlutterError errorWithCode:@"UNSUPPORTED_CLOUD_FILTER_VERSION"
+                               message:@"Unsupported cloud filter version"
+                               details:version]);
+    return;
   }
 
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
@@ -2400,6 +2409,7 @@
     // Falling back merely because page is absent drops filterType on iOS.
     if ([[NosmaiSDK sharedInstance] respondsToSelector:@selector(getCloudFiltersWithOptions:)]) {
       NosmaiCloudFilterRequestOptions *options = [NosmaiCloudFilterRequestOptions defaultOptions];
+      options.version = NosmaiCloudFilterVersion2;
       if (filterType) {
         options.filterType = [self normalizeCloudFilterTypeForRequest:filterType];
       }
