@@ -5,6 +5,7 @@
 #import <SystemConfiguration/SystemConfiguration.h>
 #import <sys/socket.h>
 #import <netinet/in.h>
+#import <objc/message.h>
 #include <math.h>
 
 // NosmaiExternalProcessor interface
@@ -127,6 +128,9 @@
   else if ([@"adjustHSB" isEqualToString:method]) {
     [self handleAdjustHSB:call result:result];
   }
+  else if ([@"resetHSBFilter" isEqualToString:method]) {
+    [self handleResetHSBFilter:call result:result];
+  }
   else if ([@"removeBuiltInFilters" isEqualToString:method]) {
     [self handleRemoveBuiltInFilters:call result:result];
   }
@@ -210,6 +214,9 @@
   }
   else if ([@"setNoseSlimLevel" isEqualToString:method]) {
     [self handleSetNoseSlimLevel:call result:result];
+  }
+  else if ([@"setReshape" isEqualToString:method]) {
+    [self handleSetReshape:call result:result];
   }
   else if ([@"removeAllMorphing" isEqualToString:method]) {
     [self handleRemoveAllMorphing:call result:result];
@@ -891,6 +898,29 @@
   }
 }
 
+// Dart and Android have exposed `resetHSBFilter` since day one, but iOS never
+// registered a dispatch branch for it — so every call from the app hit the
+// method-channel fallthrough and threw MissingPluginException, leaving the HSB
+// adjustment stuck at whatever the user last set. The engine selector has always
+// existed (NosmaiEffectsEngine -resetHSBFilter); only the plugin wiring was missing.
+- (void)handleResetHSBFilter:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized before applying filters"
+                               details:nil]);
+    return;
+  }
+
+  @try {
+    [[NosmaiCore shared].effects resetHSBFilter];
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"FILTER_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
 - (void)handleRemoveBuiltInFilters:(FlutterMethodCall*)call result:(FlutterResult)result {
   if (!self.isInitialized) {
     result([FlutterError errorWithCode:@"NOT_INITIALIZED"
@@ -1437,6 +1467,67 @@
 
 #pragma mark - Face Morphing Methods
 
+// Typed face reshape — the iOS counterpart of Android's handleSetReshape
+// (NosmaiFlutterPlugin.kt:2000). Uses the SAME 0-9 type ids as Android
+// (jni_filter_engine.cc:1032-1043 / NosmaiReshapeType in Dart), so a Dart int
+// passes straight through.
+//
+// Values are SIGNED with 0 = neutral: types 5/6/7/8 (brow position, brow
+// thickness, jaw width, mouth width) are meaningfully negative. Deliberately NOT
+// clamped to [0,1] — FaceMeshWarpFilter clamps per type internally. Clamping here
+// would silently discard half of every one of those sliders.
+//
+// Routed to -setReshapeType:value: (FaceMeshWarpFilter, 10 types) rather than the
+// legacy -setFaceSlimLevel:/-applyMorph* family (FaceMorphFilter, 4 setters).
+// The legacy path silently swallowed lip/chin/jaw — those setters returned
+// success and did nothing — and it also force-clears AR effects + background
+// segmentation, which the mesh-warp path does not. Matching Android on both.
+- (void)handleSetReshape:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  NSNumber* type = call.arguments[@"type"];
+  if (!type) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"setReshape requires 'type'"
+                               details:nil]);
+    return;
+  }
+  // Android defaults a missing value to 0 (= neutral) instead of erroring.
+  NSNumber* value = call.arguments[@"value"];
+  float reshapeValue = value ? value.floatValue : 0.0f;
+
+  @try {
+    id sdk = [NosmaiSDK sharedInstance];
+    SEL setReshapeSel = NSSelectorFromString(@"setReshapeType:value:");
+    // Resolved at runtime rather than called directly: the vendored
+    // nosmai.xcframework in this repo may predate the selector, and a hard call
+    // would fail to compile against an older framework and crash against one at
+    // runtime. Once the framework is rebuilt this simply succeeds.
+    if (![sdk respondsToSelector:setReshapeSel]) {
+      result([FlutterError errorWithCode:@"MORPHING_ERROR"
+                                 message:@"setReshapeType:value: is unavailable in the linked "
+                                         @"nosmai framework; rebuild the SDK to enable reshape"
+                                 details:nil]);
+      return;
+    }
+    // Cast through the real signature; NosmaiReshapeType is NSInteger-backed, so
+    // the raw Dart int passes straight through with no name lookup.
+    void (*setReshape)(id, SEL, NSInteger, float) =
+        (void (*)(id, SEL, NSInteger, float))objc_msgSend;
+    setReshape(sdk, setReshapeSel, (NSInteger)type.integerValue, reshapeValue);
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"MORPHING_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
 - (void)handleSetFaceSlimLevel:(FlutterMethodCall*)call result:(FlutterResult)result {
   if (!self.isInitialized) {
     result([FlutterError errorWithCode:@"NOT_INITIALIZED"
@@ -1781,6 +1872,13 @@
 
 - (void)handleCleanup:(FlutterMethodCall*)call result:(FlutterResult)result {
   @try {
+    // Drop the live-stream fan-out BEFORE tearing NosmaiCore down. The static
+    // _liveStreamCallbackLock guards only the PLUGIN's own arm/disarm state, not
+    // NosmaiCore's property, so cleanup must strictly precede -cleanup or the
+    // stream block outlives the core that feeds it and _liveStreamOutputArmed
+    // stays YES against a dead SDK (the next arm would then be a no-op).
+    [NosmaiFlutterPlugin clearLiveStreamFrameCallback];
+
     if (self.isInitialized) {
       [[NosmaiCore shared] cleanup];
     }
@@ -2647,9 +2745,19 @@
       return;
     }
 
-    // Filter by filterType "filter" only (color grading/LUT filters)
-    NSArray<NSDictionary *> *filters = [self filterLocalFiltersByType:allFilters filterType:@"filter"];
-    NSArray<NSDictionary *> *sanitizedFilters = [self sanitizeFiltersForFlutter:filters];
+    // Return EVERY bucket (filter/effect/background/beauty_effect), matching
+    // Android's handleGetLocalFilters (NosmaiFlutterPlugin.kt:727-728).
+    //
+    // Root cause of the missing Effects button on iOS: this handler used to
+    // hard-filter to filterType=="filter", so AR effects could never reach Dart.
+    // Callers partition the flat list themselves by NosmaiFilter.sourceType, so
+    // stripping non-"filter" entries here silently emptied their effects list on
+    // iOS while the identical code path worked on Android.
+    //
+    // Consumers that genuinely want one bucket are unaffected — they have
+    // dedicated channels (getLocalEffects / getLocalBackgrounds /
+    // getLocalBeautyEffects) plus the grouped getAllLocalFilters.
+    NSArray<NSDictionary *> *sanitizedFilters = [self sanitizeFiltersForFlutter:allFilters];
 
     result(sanitizedFilters ?: @[]);
   } @catch (NSException *exception) {
@@ -4506,6 +4614,107 @@ static dispatch_once_t _flipCIContextOnceToken;
     }
 
     NSLog(@"✅ External frame mode reset complete");
+}
+
+#pragma mark - Live stream frame output (Nosmai-owns-camera push model)
+
+// Guards the arm/disarm pair. The callback itself fires on an SDK background
+// thread, so arming from the platform thread while a frame is in flight must not
+// race the block swap.
+static NSLock *_liveStreamCallbackLock = nil;
+static BOOL _liveStreamOutputArmed = NO;
+
++ (void)setLiveStreamFrameCallback:
+    (void (^)(CVPixelBufferRef pixelBuffer, double timestamp))callback {
+    static dispatch_once_t lockOnce;
+    dispatch_once(&lockOnce, ^{
+        _liveStreamCallbackLock = [[NSLock alloc] init];
+    });
+
+    NosmaiSDK *sdk = [NosmaiSDK sharedInstance];
+    if (!sdk) {
+        NSLog(@"⚠️ setLiveStreamFrameCallback: SDK not available");
+        return;
+    }
+
+    [_liveStreamCallbackLock lock];
+    if (!callback) {
+        [_liveStreamCallbackLock unlock];
+        [self clearLiveStreamFrameCallback];
+        return;
+    }
+
+    // Deliberately NOT touching setProcessingMode:. Switching to Offscreen calls
+    // stopProcessing internally, which kills the AVCaptureSession and is exactly
+    // why preview and streaming could never coexist on iOS. Staying in the
+    // default Live mode keeps the camera and preview running while the recording
+    // sink additionally emits the filtered buffer for us.
+    //
+    // ROUTE THROUGH NosmaiCore's FAN-OUT — do NOT call setCVPixelBufferCallback:
+    // directly. NosmaiCore installs ONE permanent central block on the shared SDK
+    // singleton (NosmaiCore.mm:257-270) that dispatches each frame to BOTH the
+    // video recorder (`if (isRecording) [videoRecorder processCVPixelBuffer:…]`)
+    // AND `self.liveFrameStreamCallback`. Overwriting that single slot here
+    // DETACHED the recorder fan-out, so starting a stream silently broke
+    // recording — and disarming never restored it. tikshot uses both features
+    // (media_controller.dart:895, create_story_controller.dart:276).
+    //
+    // liveFrameStreamCallback is the fan-out point NosmaiCore was built for, and
+    // its custom setter (NosmaiCore.mm:1128-1150) enables live-frame output
+    // itself, so no explicit setLiveFrameOutputEnabled: is needed on this path.
+    // ORDERING NOTE: that setter returns early doing nothing when NosmaiCore is
+    // not yet initialized; NosmaiCore.mm:280-282 covers that by re-enabling
+    // output at init completion if the callback is already set, so arming before
+    // init is safe (deferred, not dropped).
+    [NosmaiCore shared].liveFrameStreamCallback =
+        ^(CVPixelBufferRef processedBuffer, double timestamp) {
+            if (!processedBuffer) return;
+            callback(processedBuffer, timestamp);
+        };
+    _liveStreamOutputArmed = YES;
+    [_liveStreamCallbackLock unlock];
+
+    NSLog(@"✅ Live stream frame output armed (preview stays live)");
+}
+
++ (void)clearLiveStreamFrameCallback {
+    if (!_liveStreamCallbackLock) return;
+
+    [_liveStreamCallbackLock lock];
+    if (_liveStreamOutputArmed) {
+        NosmaiCore *core = [NosmaiCore shared];
+
+        // NON-DESTRUCTIVE DISARM. The obvious `core.liveFrameStreamCallback = nil`
+        // is WRONG while a recording is running: that setter
+        // (NosmaiCore.mm:1146-1149) toggles output purely on callback set→clear,
+        // with NO isRecording guard, so it would call setLiveFrameOutputEnabled:NO
+        // and STARVE AN ACTIVE RECORDER of frames. The asymmetry shows it is a
+        // core-SDK bug — the mirror path at NosmaiCore.mm:678-680 DOES guard the
+        // symmetric case (`if (!self.liveFrameStreamCallback) { …NO; }`).
+        //
+        // Fixing that setter properly means editing NosmaiCore.mm plus an
+        // xcframework rebuild and re-vendor. Instead we keep this plugin-only and
+        // side-step the destructive branch: when a recording is in flight, install
+        // a no-op block rather than nil. The callback stays non-nil, so
+        // wasCallbackSet == isCallbackSet, the setter's toggle never runs, and
+        // live-frame output keeps feeding the recorder. NosmaiCore.mm:678-680 then
+        // disables output at stopRecording, since by that point the property is a
+        // block we no longer forward from.
+        if (core.isRecording) {
+            core.liveFrameStreamCallback =
+                ^(CVPixelBufferRef processedBuffer, double timestamp) {
+                    // Intentionally empty: recording still needs the frame sink
+                    // alive, but this stream no longer wants the frames.
+                };
+            NSLog(@"✅ Live stream frame output disarmed (no-op block kept: "
+                  @"recording is active and still needs live-frame output)");
+        } else {
+            core.liveFrameStreamCallback = nil;
+            NSLog(@"✅ Live stream frame output disarmed");
+        }
+        _liveStreamOutputArmed = NO;
+    }
+    [_liveStreamCallbackLock unlock];
 }
 
 #pragma mark - Background Segmentation Methods

@@ -28,3 +28,6 @@ migrate_working_dir/
 .dart_tool/
 build/
 
+
+# Local backup of the previous vendored framework — do not commit
+ios/Framework/nosmai.xcframework.bak/

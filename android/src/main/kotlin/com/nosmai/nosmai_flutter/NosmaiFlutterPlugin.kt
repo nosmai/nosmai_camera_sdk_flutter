@@ -1762,7 +1762,13 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
     private fun handleApplySharpening(call: MethodCall, result: Result) {
         if (!requireSdkReady(result)) return
-        val intensity = normalizedUnit(call.argument<Number>("intensity"), 0.5)
+        // Dart sends {"level": …} for applySharpening (method_channel.dart:792) — the
+        // same key iOS reads. Reading "intensity" here meant the argument was NEVER
+        // present, so every call silently collapsed to the 0.5 default and the
+        // "Keep texture" slider had no effect on Android. "intensity" is kept as a
+        // fallback so any out-of-tree caller using the old key still works.
+        val level = call.argument<Number>("level") ?: call.argument<Number>("intensity")
+        val intensity = normalizedUnit(level, 0.5)
         executeBeautyFilter("Sharpening", {
             NosmaiBeauty.applySharpen(intensity)
         }, result)

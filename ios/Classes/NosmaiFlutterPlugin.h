@@ -27,4 +27,26 @@
 // This resets the SDK from offscreen mode back to normal camera mode
 + (void)resetExternalFrameMode;
 
+#pragma mark - Live stream frame output (Nosmai-owns-camera push model)
+
+// Arms the SDK's live-frame output so every FILTERED frame produced by the
+// normal camera pipeline is handed to `callback`. This is the iOS counterpart of
+// Android's NosmaiSDK.setFrameCallback and is what the Agora bridge consumes.
+//
+// WHY this exists instead of the older +processExternalPixelBuffer: pull model:
+// that model required NosmaiProcessingModeOffscreen, which tears down the
+// AVCaptureSession (preview and streaming became mutually exclusive), and it
+// blocked the caller's capture thread on a semaphore for up to 50ms per frame.
+// This push model leaves the SDK in its normal live camera mode, so preview
+// keeps rendering while frames are also delivered for streaming.
+//
+// The callback fires on an SDK background thread. The CVPixelBufferRef is only
+// guaranteed valid for the duration of the callback — retain it if you need it
+// longer.
++ (void)setLiveStreamFrameCallback:
+    (nullable void (^)(CVPixelBufferRef pixelBuffer, double timestamp))callback;
+
+// Disarms live-frame output. Safe to call when not armed.
++ (void)clearLiveStreamFrameCallback;
+
 @end

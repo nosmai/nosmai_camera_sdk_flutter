@@ -289,6 +289,26 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)applyMorphJawline:(float)level;
 
 /**
+ * Unified mesh-warp reshape — the SAME engine and the SAME 0-9 type ids Android
+ * drives (see NosmaiReshapeType in NosmaiSDK.h). Prefer this over the narrow
+ * applyMorph*: calls above, which only cover a subset.
+ *
+ * @param type One of NosmaiReshapeType. Unknown ids are ignored.
+ * @param value SIGNED strength; 0 = neutral. Negative is the opposite direction
+ *        (brow lower, jaw wider, mouth narrower). DO NOT clamp to [0,1].
+ */
+- (void)setReshapeType:(NosmaiReshapeType)type value:(float)value;
+
+/// Current value of one reshape parameter (0 if reshape is inactive).
+- (float)reshapeValueForType:(NosmaiReshapeType)type;
+
+/// YES if any reshape is non-zero.
+- (BOOL)hasActiveReshape;
+
+/// Zero every reshape and remove the warp filter from the render chain.
+- (void)clearReshapes;
+
+/**
  * Adjusts the nose size.
  * Requires face detection to be active.
  *

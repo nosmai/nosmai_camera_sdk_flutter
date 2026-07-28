@@ -109,6 +109,23 @@ typedef NS_ENUM(NSInteger, NosmaiFilterType) {
   NosmaiFilterTypeBackground,
 };
 
+/// Mesh-warp reshape types. These ids are the CROSS-PLATFORM CONTRACT — they are
+/// byte-for-byte the same values as Android's `NosmaiFilterEngine.RESHAPE_*` /
+/// `jni_filter_engine.cc:1032-1043`. Never renumber: the Flutter/RN bridges send
+/// the raw integer through to whichever platform is running.
+typedef NS_ENUM(NSInteger, NosmaiReshapeType) {
+  NosmaiReshapeTypeLip = 0,
+  NosmaiReshapeTypeFaceSlim = 1,
+  NosmaiReshapeTypeEye = 2,
+  NosmaiReshapeTypeNose = 3,
+  NosmaiReshapeTypeChin = 4,
+  NosmaiReshapeTypeBrow = 5,
+  NosmaiReshapeTypeBrowThickness = 6,
+  NosmaiReshapeTypeJaw = 7,
+  NosmaiReshapeTypeMouthWidth = 8,
+  NosmaiReshapeTypeForehead = 9,
+};
+
 /// Typed, read-only description of one local filter (mirrors Android
 /// NosmaiFilterInfo). Get it from -getFilters and pass -path to
 /// applyEffect:completion:. -dictionaryRepresentation preserves the raw map
@@ -527,6 +544,35 @@ typedef NS_ENUM(NSInteger, NosmaiFilterType) {
 - (void)applyMorphChinSize:(float)level;
 - (void)applyMorphLipSize:(float)level;
 - (void)applyMorphJawline:(float)level;
+
+#pragma mark - Mesh-Warp Reshape (Android parity)
+
+/**
+ * Sets one mesh-warp reshape parameter. This is the SAME engine Android drives
+ * (FaceMeshWarpFilter) with the SAME type ids, so a Flutter/RN bridge can send
+ * one integer + one float to either platform.
+ *
+ * @param type One of NosmaiReshapeType (0-9). Unknown ids are ignored.
+ * @param value SIGNED strength. 0 = neutral; negative is the opposite
+ *        direction (e.g. brow < 0 lowers, jaw < 0 widens). Do NOT clamp callers
+ *        to [0,1] — the filter clamps internally so the mesh cannot tear.
+ *
+ * The filter is created lazily on the first non-zero value and torn down again
+ * once every reshape is back to ~0, so a user who never touches reshape pays
+ * nothing.
+ */
+- (void)setReshapeType:(NosmaiReshapeType)type value:(float)value;
+
+/// Current value of one reshape parameter (0 if the filter is not active).
+- (float)reshapeValueForType:(NosmaiReshapeType)type;
+
+/// YES if any reshape is non-zero (i.e. the warp filter is spliced in).
+- (BOOL)hasActiveReshape;
+
+/// Force-removes the mesh-warp filter and zeroes every reshape. Mirrors
+/// Android's nativeClearReshapes — clearAllEffects must call this or an orphaned
+/// warp filter stays in the render graph.
+- (void)clearReshapes;
 
 - (void)applyNoseSize:(float)level;
 
