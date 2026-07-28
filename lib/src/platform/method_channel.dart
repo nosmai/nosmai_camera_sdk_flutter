@@ -754,6 +754,39 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   }
 
   @override
+  Future<void> applyMakeupBlendLevel(String filterName, double level) async {
+    try {
+      await methodChannel.invokeMethod('applyMakeupBlendLevel', {
+        'filterName': filterName,
+        'level': level,
+      });
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> resetHSBFilter() async {
+    try {
+      await methodChannel.invokeMethod('resetHSBFilter');
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> setReshape(int type, double value) async {
+    try {
+      await methodChannel.invokeMethod('setReshape', {
+        'type': type,
+        'value': value,
+      });
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
   Future<void> applySharpening(double level) async {
     try {
       await methodChannel.invokeMethod('applySharpening', {

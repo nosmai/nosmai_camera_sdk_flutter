@@ -280,6 +280,19 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
     throw UnimplementedError('applySkinWhitening() has not been implemented.');
   }
 
+  Future<void> applyMakeupBlendLevel(String filterName, double level) {
+    throw UnimplementedError(
+        'applyMakeupBlendLevel() has not been implemented.');
+  }
+
+  Future<void> resetHSBFilter() {
+    throw UnimplementedError('resetHSBFilter() has not been implemented.');
+  }
+
+  Future<void> setReshape(int type, double value) {
+    throw UnimplementedError('setReshape() has not been implemented.');
+  }
+
   Future<void> applySharpening(double level) {
     throw UnimplementedError('applySharpening() has not been implemented.');
   }

@@ -11,6 +11,59 @@ import '../types/models.dart';
 import '../types/errors.dart';
 import '../platform/platform_interface.dart';
 
+/// Face reshape types for [NosmaiFlutter.setReshape]. The int values MUST match
+/// the native RESHAPE_* constants (NosmaiFilterEngine.java 397-406) exactly.
+/// Each has a suggested max magnitude ([maxAbs]) matching the research demo's
+/// per-slider range; reshape values are SIGNED ([-maxAbs .. +maxAbs], 0 = neutral).
+class NosmaiReshapeType {
+  NosmaiReshapeType._();
+
+  static const int lip = 0;
+  static const int faceSlim = 1;
+  static const int eye = 2;
+  static const int nose = 3;
+  static const int chin = 4;
+  static const int brow = 5; // eyebrow position
+  static const int browThick = 6; // eyebrow thickness
+  static const int jaw = 7;
+  static const int mouthWidth = 8; // "lips length"
+  static const int forehead = 9;
+
+  /// Per-type max magnitude from the demo's reshape sliders (used to scale a
+  /// normalized [-1..1] UI slider to the native range).
+  static const Map<int, double> maxAbs = {
+    lip: 1.0,
+    faceSlim: 1.0,
+    eye: 1.3,
+    nose: 0.5,
+    chin: 0.85,
+    brow: 1.0,
+    browThick: 1.0,
+    jaw: 1.0,
+    mouthWidth: 0.7,
+    forehead: 1.0,
+  };
+
+  /// Human-readable labels (demo order).
+  static const Map<int, String> labels = {
+    lip: 'Lip size',
+    faceSlim: 'Face slim',
+    eye: 'Eye size',
+    nose: 'Nose size',
+    chin: 'Chin',
+    brow: 'Eyebrow position',
+    browThick: 'Eyebrow thickness',
+    jaw: 'Jaw width',
+    mouthWidth: 'Lips length',
+    forehead: 'Forehead height',
+  };
+
+  /// All types in demo/UI order.
+  static const List<int> all = [
+    lip, faceSlim, eye, nose, chin, brow, browThick, jaw, mouthWidth, forehead,
+  ];
+}
+
 /// Main NosmaiFlutter class that provides the public API
 class NosmaiFlutter {
   /// Private constructor to prevent direct instantiation
@@ -1049,6 +1102,39 @@ class NosmaiFlutter {
   Future<void> applySkinWhitening(double level) async {
     _checkInitialized();
     await NosmaiFlutterPlatform.instance.applySkinWhitening(level);
+  }
+
+  /// Set the blend level for a named makeup layer (lipstick, blusher, ...)
+  Future<void> applyMakeupBlendLevel(String filterName, double level) async {
+    _checkInitialized();
+    await NosmaiFlutterPlatform.instance
+        .applyMakeupBlendLevel(filterName, level);
+  }
+
+  /// Reset hue/saturation/brightness back to neutral
+  Future<void> resetHSBFilter() async {
+    _checkInitialized();
+    await NosmaiFlutterPlatform.instance.resetHSBFilter();
+  }
+
+  /// Apply a typed face reshape via the proper NosmaiBeauty.setReshape API.
+  ///
+  /// [type] is one of [NosmaiReshapeType] (0..9). [value] is SIGNED and per-type
+  /// ranged (the demo drives each slider [-maxAbs..+maxAbs], e.g. Eye ±1.3, Nose
+  /// ±0.5, Chin ±0.85); the native side clamps, so pass the raw slider value.
+  /// 0 = neutral. This is the full reshape set incl. eyebrows, mouth width,
+  /// forehead — distinct from the narrow single-axis helpers above.
+  Future<void> setReshape(int type, double value) async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance.setReshape(type, value);
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to set reshape',
+        details: e.details?.toString(),
+      );
+    }
   }
 
   /// Apply brightness filter
