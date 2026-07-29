@@ -150,6 +150,9 @@
   else if ([@"applyLipstick" isEqualToString:method]) {
     [self handleApplyLipstick:call result:result];
   }
+  else if ([@"applyMakeupBlendLevel" isEqualToString:method]) {
+    [self handleApplyMakeupBlendLevel:call result:result];
+  }
   else if ([@"setLipstickIntensity" isEqualToString:method]) {
     [self handleSetLipstickIntensity:call result:result];
   }
@@ -215,16 +218,10 @@
     [self handleHasEyebrow:call result:result];
   }
   // Face Morphing Methods
-  else if ([@"setFaceSlimLevel" isEqualToString:method]) {
-    [self handleSetFaceSlimLevel:call result:result];
-  }
-  else if ([@"setEyeSizeLevel" isEqualToString:method]) {
-    [self handleSetEyeSizeLevel:call result:result];
-  }
-  else if ([@"setNoseSlimLevel" isEqualToString:method]) {
-    [self handleSetNoseSlimLevel:call result:result];
-  }
   else if ([@"setReshape" isEqualToString:method]) {
+    // Single morph API. The per-axis setters (setFaceSlimLevel/setEyeSizeLevel/
+    // setNoseSlimLevel) were removed: they drove the legacy FaceMorphFilter and
+    // covered only 3 of the 10 mesh-warp reshape types.
     [self handleSetReshape:call result:result];
   }
   else if ([@"removeAllMorphing" isEqualToString:method]) {
@@ -792,7 +789,17 @@
   }
 
   @try {
-    [[NosmaiCore shared].effects applyTeethWhitening:intensity.floatValue];
+    // The Dart contract is 0..1, but the iOS native applyTeethWhitening expects
+    // a 0..10 UI slider and divides by 10 internally (NosmaiSDK.mm:3782
+    // `ClampFloat(intensity / 10.0f, 0, 1)`). Passing 0..1 straight through
+    // therefore capped the effect at 10% — invisible — and anything under 0.001
+    // tripped the `<= 0.0001f` early-return that REMOVES the filter outright.
+    // Android has no such divisor (normalizedUnit -> 0..1 -> applyTeethWhitening),
+    // so scaling here is what makes the two platforms agree on the 0..1 contract.
+    double raw = intensity.doubleValue;
+    double unit = (raw > 1.0) ? (raw / 100.0) : raw;
+    unit = MIN(1.0, MAX(0.0, unit));
+    [[NosmaiCore shared].effects applyTeethWhitening:(float)(unit * 10.0)];
     result(nil);
   } @catch (NSException *exception) {
     result([FlutterError errorWithCode:@"FILTER_ERROR"
@@ -1007,6 +1014,68 @@
     result(@YES);
   } @catch (NSException *exception) {
     result([FlutterError errorWithCode:@"LIPSTICK_ERROR"
+                               message:exception.reason
+                               details:exception.userInfo]);
+  }
+}
+
+// Generic makeup-intensity entry point, matching Android's
+// handleApplyMakeupBlendLevel. It was MISSING on iOS, so applyMakeupBlendLevel
+// raised MissingPluginException there while working on Android. Routes by layer
+// name to the same per-type setters the dedicated channel methods use.
+- (void)handleApplyMakeupBlendLevel:(FlutterMethodCall*)call result:(FlutterResult)result {
+  if (!self.isInitialized) {
+    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
+                               message:@"SDK must be initialized"
+                               details:nil]);
+    return;
+  }
+
+  NSString* filterName = call.arguments[@"filterName"];
+  NSNumber* level = call.arguments[@"level"];
+  if (!filterName || !level) {
+    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                               message:@"applyMakeupBlendLevel requires 'filterName' and 'level'"
+                               details:nil]);
+    return;
+  }
+
+  NSString* key = filterName.lowercaseString;
+  // Same scale contract as Android's normalizedUnit (NosmaiFlutterPlugin.kt):
+  // `level` is 0..1, but anything >1 is read as a 0..100 percentage. The
+  // documented calls in example/README.md pass 8.0 / 25.0 and mean 8% / 25%.
+  // Passing the raw float here instead would hit the native Clamp01 and
+  // saturate every one of those to FULL intensity on iOS only.
+  double raw = level.doubleValue;
+  double unit = (raw > 1.0) ? (raw / 100.0) : raw;
+  float value = (float)MIN(1.0, MAX(0.0, unit));
+
+  @try {
+    NosmaiSDK* sdk = [NosmaiSDK sharedInstance];
+    if ([key isEqualToString:@"lipstickfilter"] || [key isEqualToString:@"lipstick"]) {
+      [sdk setLipstickIntensity:value];
+    } else if ([key isEqualToString:@"blusherfilter"] || [key isEqualToString:@"blusher"]) {
+      [sdk setBlusherIntensity:value];
+    } else if ([key isEqualToString:@"eyeshadowfilter"] || [key isEqualToString:@"eyeshadow"]) {
+      [sdk setEyeshadowIntensity:value];
+    } else if ([key isEqualToString:@"eyebrowfilter"] || [key isEqualToString:@"eyebrow"]) {
+      [sdk setEyebrowIntensity:value];
+    } else if ([key isEqualToString:@"eyelashfilter"] || [key isEqualToString:@"eyelash"]) {
+      [sdk setEyelashIntensity:value];
+    } else if ([key isEqualToString:@"skinsmoothing"] || [key isEqualToString:@"smoothing"]) {
+      [[NosmaiCore shared].effects applySkinSmoothing:value];
+    } else if ([key isEqualToString:@"skinwhitening"] || [key isEqualToString:@"whitening"]) {
+      [[NosmaiCore shared].effects applySkinWhitening:value];
+    } else {
+      result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                                 message:[NSString stringWithFormat:
+                                     @"Unknown makeup layer '%@'", filterName]
+                                 details:nil]);
+      return;
+    }
+    result(nil);
+  } @catch (NSException *exception) {
+    result([FlutterError errorWithCode:@"FILTER_ERROR"
                                message:exception.reason
                                details:exception.userInfo]);
   }
@@ -1529,84 +1598,6 @@
     void (*setReshape)(id, SEL, NSInteger, float) =
         (void (*)(id, SEL, NSInteger, float))objc_msgSend;
     setReshape(sdk, setReshapeSel, (NSInteger)type.integerValue, reshapeValue);
-    result(nil);
-  } @catch (NSException *exception) {
-    result([FlutterError errorWithCode:@"MORPHING_ERROR"
-                               message:exception.reason
-                               details:exception.userInfo]);
-  }
-}
-
-- (void)handleSetFaceSlimLevel:(FlutterMethodCall*)call result:(FlutterResult)result {
-  if (!self.isInitialized) {
-    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
-                               message:@"SDK must be initialized"
-                               details:nil]);
-    return;
-  }
-
-  NSNumber* level = call.arguments[@"level"];
-  if (!level) {
-    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
-                               message:@"Level value is required"
-                               details:nil]);
-    return;
-  }
-
-  @try {
-    [[NosmaiSDK sharedInstance] setFaceSlimLevel:level.floatValue];
-    result(nil);
-  } @catch (NSException *exception) {
-    result([FlutterError errorWithCode:@"MORPHING_ERROR"
-                               message:exception.reason
-                               details:exception.userInfo]);
-  }
-}
-
-- (void)handleSetEyeSizeLevel:(FlutterMethodCall*)call result:(FlutterResult)result {
-  if (!self.isInitialized) {
-    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
-                               message:@"SDK must be initialized"
-                               details:nil]);
-    return;
-  }
-
-  NSNumber* level = call.arguments[@"level"];
-  if (!level) {
-    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
-                               message:@"Level value is required"
-                               details:nil]);
-    return;
-  }
-
-  @try {
-    [[NosmaiSDK sharedInstance] setEyeSizeLevel:level.floatValue];
-    result(nil);
-  } @catch (NSException *exception) {
-    result([FlutterError errorWithCode:@"MORPHING_ERROR"
-                               message:exception.reason
-                               details:exception.userInfo]);
-  }
-}
-
-- (void)handleSetNoseSlimLevel:(FlutterMethodCall*)call result:(FlutterResult)result {
-  if (!self.isInitialized) {
-    result([FlutterError errorWithCode:@"NOT_INITIALIZED"
-                               message:@"SDK must be initialized"
-                               details:nil]);
-    return;
-  }
-
-  NSNumber* level = call.arguments[@"level"];
-  if (!level) {
-    result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
-                               message:@"Level value is required"
-                               details:nil]);
-    return;
-  }
-
-  @try {
-    [[NosmaiSDK sharedInstance] setNoseSlimLevel:level.floatValue];
     result(nil);
   } @catch (NSException *exception) {
     result([FlutterError errorWithCode:@"MORPHING_ERROR"

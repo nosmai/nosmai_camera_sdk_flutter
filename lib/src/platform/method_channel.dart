@@ -1035,46 +1035,6 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   }
 
   // Android Texture-based preview helpers
-  @override
-  Future<int?> createPreviewTexture({double? width, double? height}) async {
-    try {
-      final result = await methodChannel.invokeMethod<int>('createTexture', {
-        if (width != null) 'width': width,
-        if (height != null) 'height': height,
-      });
-      return result;
-    } catch (_) {
-      rethrow;
-    }
-  }
-
-  @override
-  Future<bool> setRenderSurface(int textureId,
-      {required double width, required double height}) async {
-    try {
-      final result =
-          await methodChannel.invokeMethod<bool>('setRenderSurface', {
-        'textureId': textureId,
-        'width': width,
-        'height': height,
-      });
-      return result ?? false;
-    } catch (_) {
-      rethrow;
-    }
-  }
-
-  @override
-  Future<void> clearRenderSurface(int textureId) async {
-    try {
-      await methodChannel.invokeMethod('clearRenderSurface', {
-        'textureId': textureId,
-      });
-    } catch (_) {
-      rethrow;
-    }
-  }
-
   // Background Segmentation Methods
   @override
   Future<bool> isAdvancedFiltersEnabled() async {
@@ -1365,39 +1325,6 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   }
 
   // Face Morphing Methods
-
-  @override
-  Future<void> setFaceSlimLevel(double level) async {
-    try {
-      await methodChannel.invokeMethod('setFaceSlimLevel', {
-        'level': level,
-      });
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  @override
-  Future<void> setEyeSizeLevel(double level) async {
-    try {
-      await methodChannel.invokeMethod('setEyeSizeLevel', {
-        'level': level,
-      });
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  @override
-  Future<void> setNoseSlimLevel(double level) async {
-    try {
-      await methodChannel.invokeMethod('setNoseSlimLevel', {
-        'level': level,
-      });
-    } catch (e) {
-      rethrow;
-    }
-  }
 
   @override
   Future<void> removeAllMorphing() async {

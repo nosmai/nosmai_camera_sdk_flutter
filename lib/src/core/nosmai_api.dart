@@ -1104,7 +1104,17 @@ class NosmaiFlutter {
     await NosmaiFlutterPlatform.instance.applySkinWhitening(level);
   }
 
-  /// Set the blend level for a named makeup layer (lipstick, blusher, ...)
+  /// Set the blend level for a named makeup or skin layer by name.
+  ///
+  /// [filterName] is case-insensitive and accepts either the bare name or the
+  /// `…Filter` suffix. The same seven layers resolve on both platforms:
+  /// `lipstick`, `blusher`, `eyeshadow`, `eyebrow`, `eyelash`, `smoothing`
+  /// (`skinsmoothing`), `whitening` (`skinwhitening`). Anything else errors.
+  ///
+  /// [level] is 0.0–1.0. Values above 1.0 are read as a 0–100 percentage, so
+  /// `8.0` means 8%. Prefer the typed setters ([applyLipstick],
+  /// [applyEyeshadow], …) — they take an explicit 0.0–1.0 intensity and are
+  /// harder to get wrong than this string-keyed entry point.
   Future<void> applyMakeupBlendLevel(String filterName, double level) async {
     _checkInitialized();
     await NosmaiFlutterPlatform.instance
@@ -1819,73 +1829,26 @@ class NosmaiFlutter {
     }
   }
 
-  // Face Morphing Methods
-
-  /// Set face slim level
-  ///
-  /// [level] - 0.0 (none) to 1.0 (maximum slimming)
-  ///
-  /// Example:
-  /// ```dart
-  /// await nosmai.setFaceSlimLevel(0.3);
-  /// ```
-  Future<void> setFaceSlimLevel(double level) async {
-    _checkInitialized();
-    try {
-      await NosmaiFlutterPlatform.instance
-          .setFaceSlimLevel(level.clamp(0.0, 1.0));
-    } on PlatformException catch (e) {
-      throw NosmaiError.general(
-        type: _parseErrorType(e.code),
-        message: e.message ?? 'Failed to set face slim level',
-        details: e.details?.toString(),
-      );
-    }
-  }
-
-  /// Set eye size level
-  ///
-  /// [level] - 0.0 (normal) to 1.0 (maximum enlargement)
-  ///
-  /// Example:
-  /// ```dart
-  /// await nosmai.setEyeSizeLevel(0.4);
-  /// ```
-  Future<void> setEyeSizeLevel(double level) async {
-    _checkInitialized();
-    try {
-      await NosmaiFlutterPlatform.instance
-          .setEyeSizeLevel(level.clamp(0.0, 1.0));
-    } on PlatformException catch (e) {
-      throw NosmaiError.general(
-        type: _parseErrorType(e.code),
-        message: e.message ?? 'Failed to set eye size level',
-        details: e.details?.toString(),
-      );
-    }
-  }
-
-  /// Set nose slim level
-  ///
-  /// [level] - 0.0 (none) to 1.0 (maximum slimming)
-  ///
-  /// Example:
-  /// ```dart
-  /// await nosmai.setNoseSlimLevel(0.2);
-  /// ```
-  Future<void> setNoseSlimLevel(double level) async {
-    _checkInitialized();
-    try {
-      await NosmaiFlutterPlatform.instance
-          .setNoseSlimLevel(level.clamp(0.0, 1.0));
-    } on PlatformException catch (e) {
-      throw NosmaiError.general(
-        type: _parseErrorType(e.code),
-        message: e.message ?? 'Failed to set nose slim level',
-        details: e.details?.toString(),
-      );
-    }
-  }
+  // ── Face morphing ──
+  //
+  // The per-axis setters (setFaceSlimLevel / setEyeSizeLevel / setNoseSlimLevel)
+  // were REMOVED. They drove a separate legacy morph filter, not the mesh-warp
+  // reshape the SDK actually renders:
+  //   - Android routed them to NosmaiWrapper.sFaceReshapeFilter, which is only
+  //     created by initializeBeautyFilters() — a method NOTHING in the SDK ever
+  //     called. They logged "Face reshape filter not initialized" and returned,
+  //     so they were already inert at runtime.
+  //   - They covered 3 axes; the mesh-warp reshape covers 10.
+  //
+  // Use [setReshape] instead — it drives the real FaceMeshWarpFilter and is the
+  // single morph API on both platforms:
+  //   setFaceSlimLevel(v)  ->  setReshape(NosmaiReshapeType.faceSlim, v)
+  //   setEyeSizeLevel(v)   ->  setReshape(NosmaiReshapeType.eye, v)
+  //   setNoseSlimLevel(v)  ->  setReshape(NosmaiReshapeType.nose, v)
+  //
+  // Note the value ranges differ: the old setters took 0.0..1.0, while reshape
+  // values are SIGNED and per-type (see NosmaiReshapeType.maxAbs) so an axis can
+  // be pushed in both directions. Clear everything with [removeAllMorphing].
 
   /// Remove all face morphing effects
   ///
