@@ -7,6 +7,7 @@
 #import <netinet/in.h>
 #import <objc/message.h>
 #include <math.h>
+#include <stdatomic.h>
 
 // NosmaiExternalProcessor interface
 @interface NosmaiExternalProcessor : NSObject
@@ -28,6 +29,14 @@
 @property(nonatomic, strong) dispatch_semaphore_t cameraStateSemaphore;
 @property(nonatomic, strong) dispatch_queue_t cacheQueue;
 @property(nonatomic, strong) dispatch_semaphore_t filterOperationSemaphore;
+// Non-blocking in-flight guard for the ASYNC apply paths. Replaces a
+// DISPATCH_TIME_FOREVER semaphore wait that self-deadlocked the main thread
+// (applyEffect's completion is delivered on the main queue, so the thread that
+// was waiting was the only thread that could signal it).
+@end
+@interface NosmaiFlutterPlugin () {
+  atomic_int _filterApplyInFlight;
+}
 // Flash and Torch state tracking (NosmaiCamera doesn't provide getters)
 @property(nonatomic, assign) AVCaptureFlashMode currentFlashMode;
 @property(nonatomic, assign) AVCaptureTorchMode currentTorchMode;
@@ -2037,10 +2046,18 @@
     return;
   }
   
-  dispatch_semaphore_wait(self.filterOperationSemaphore, DISPATCH_TIME_FOREVER);
-  
+  // Same self-deadlock as handleApplyFilter — see the comment there. Reject
+  // overlapping applies instead of blocking the platform thread.
+  if (atomic_exchange(&_filterApplyInFlight, 1) != 0) {
+    result([FlutterError errorWithCode:@"FILTER_APPLY_BUSY"
+                               message:@"A filter apply is already in progress"
+                               details:@"Ignore this tap or retry after the "
+                                       @"current apply completes."]);
+    return;
+  }
+
   [[NosmaiCore shared].effects applyEffect:effectPath completion:^(BOOL success, NSError *error) {
-    dispatch_semaphore_signal(self.filterOperationSemaphore);
+    atomic_store(&self->_filterApplyInFlight, 0);
 
 	    if (success) {
 	      [self emitPipelineStateToFlutter];
@@ -2072,10 +2089,30 @@
     return;
   }
 
-  dispatch_semaphore_wait(self.filterOperationSemaphore, DISPATCH_TIME_FOREVER);
+  // DEADLOCK FIX — do NOT block the platform thread here.
+  //
+  // This runs on the Flutter platform (main) thread, and applyEffect's
+  // completion is delivered on dispatch_get_main_queue()
+  // (NosmaiEffectsEngine.mm:210), which is where the semaphore was signalled.
+  // So a second tap while an apply was in flight blocked the main thread on a
+  // semaphore that only the main thread could signal: the completion could
+  // never run → permanent freeze, filter never applied, preview still moving
+  // (it lives on the GL thread). Tapping filters quickly reproduced it.
+  //
+  // Serialisation is already guaranteed downstream: applyEffect marshals onto
+  // its own serial effectQueue (NosmaiEffectsEngine.mm:195), so ordering is
+  // preserved without any wait here. We just reject overlapping requests
+  // instead, and let the caller decide what to do.
+  if (atomic_exchange(&_filterApplyInFlight, 1) != 0) {
+    result([FlutterError errorWithCode:@"FILTER_APPLY_BUSY"
+                               message:@"A filter apply is already in progress"
+                               details:@"Ignore this tap or retry after the "
+                                       @"current apply completes."]);
+    return;
+  }
 
   [[NosmaiCore shared].effects applyEffect:filterPath completion:^(BOOL success, NSError *error) {
-    dispatch_semaphore_signal(self.filterOperationSemaphore);
+    atomic_store(&self->_filterApplyInFlight, 0);
 
 	    if (success) {
 	      [self emitPipelineStateToFlutter];
