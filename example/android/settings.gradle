@@ -24,14 +24,3 @@ plugins {
 }
 
 include ":app"
-
-// ─────────────────────────────────────────────────────────────────────────────
-// DEV-ONLY (debug testing): source-link the Nosmai SDK module instead of the
-// pre-built nosmai-release.aar. SDK source changes then take effect WITHOUT
-// rebuilding/copying the .aar. Paired with:
-//   <plugin>/android/build.gradle  →  implementation project(':nosmai')
-// TO REVERT TO THE .aar: comment out the two lines below and uncomment the .aar
-// line in the plugin build.gradle (marked "DEV-ONLY").
-include ':nosmai'
-project(':nosmai').projectDir = new File('../../../nosmai_sdk/src/android/java/nosmai')
-// ─────────────────────────────────────────────────────────────────────────────

@@ -63,6 +63,35 @@ void main() {
     await platform.getCloudFiltersWithOptions();
   });
 
+  test('beauty cloud filters use the canonical API bucket', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'getCloudFilters');
+      expect(call.arguments['filterType'], 'beauty_effect');
+      return <String, dynamic>{'filters': <dynamic>[], 'pagination': null};
+    });
+
+    await platform.getCloudFiltersWithOptions(
+      filterType: NosmaiCloudFilterType.beautyEffect,
+      page: 1,
+      fetchAllPages: false,
+    );
+  });
+
+  test('cloud model keeps backend id but exposes downloadable filter id', () {
+    final filter = NosmaiFilter.fromMap({
+      'id': 'backend-record-uuid',
+      'filterId': 'special-effects_void_eyes_2039',
+      'name': 'Void Eyes',
+      'type': 'cloud',
+      'filterType': 'effect',
+    });
+
+    expect(filter.id, 'special-effects_void_eyes_2039');
+    expect(filter.filterId, 'special-effects_void_eyes_2039');
+    expect(filter.backendId, 'backend-record-uuid');
+    expect(filter.cloudIdentifier, 'special-effects_void_eyes_2039');
+  });
+
   test('applyEffect propagates native apply failures', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       throw PlatformException(code: 'EFFECT_LOAD_ERROR');

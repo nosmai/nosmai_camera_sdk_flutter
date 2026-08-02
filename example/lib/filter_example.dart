@@ -16,6 +16,7 @@ class _MetadataFilterExampleState extends State<MetadataFilterExample> {
   Map<NosmaiFilterCategory, List<NosmaiFilter>> _filtersByCategory = {};
   String _currentFilterName = 'None';
   bool _isLoading = false;
+  final Set<String> _busyFilterIds = <String>{};
 
   // Filter categories for display
   static const Map<NosmaiFilterCategory, FilterCategoryConfig>
@@ -59,14 +60,14 @@ class _MetadataFilterExampleState extends State<MetadataFilterExample> {
       final filters = await _nosmai.getLocalFilters();
       final organized = _organizeFiltersByCategory(filters);
 
+      if (!mounted) return;
       setState(() {
         _filtersByCategory = organized;
         _isLoading = false;
       });
-
-      _logFilterCounts(organized);
     } catch (e) {
       debugPrint('Error loading filters: $e');
+      if (!mounted) return;
       setState(() => _isLoading = false);
     }
   }
@@ -90,35 +91,21 @@ class _MetadataFilterExampleState extends State<MetadataFilterExample> {
     return organized;
   }
 
-  /// Log filter counts for debugging
-  void _logFilterCounts(
-      Map<NosmaiFilterCategory, List<NosmaiFilter>> organized) {
-    debugPrint('📊 Filters loaded:');
-    organized.forEach((category, filters) {
-      debugPrint('  ${category.name}: ${filters.length} filters');
-    });
-  }
-
   /// Apply a filter with proper handling based on its type
   ///
-  /// This method handles both local and cloud filters, downloads cloud filters
-  /// if needed, and properly manages beauty vs. effect filter application.
+  /// This method handles local and cloud filters and downloads cloud filters
+  /// before applying them through the SDK compatibility rules.
   Future<void> _applyFilter(NosmaiFilter filter) async {
+    final filterId = filter.cloudIdentifier;
+    if (_busyFilterIds.contains(filterId)) return;
+
+    setState(() => _busyFilterIds.add(filterId));
     try {
-      final isBeautyFilter = await _nosmai.isBeautyFilterEnabled();
-
-      debugPrint('🎨 Applying filter: ${filter.displayName}');
-      debugPrint('   Is beauty filter: $isBeautyFilter');
-
-      // For non-beauty filters, remove existing effects first
-      if (!isBeautyFilter) {
-        await _nosmai.removeAllFilters();
-      }
-
       final filterPath = await _getFilterPath(filter);
 
       if (filterPath != null) {
         await _nosmai.applyEffect(filterPath);
+        if (!mounted) return;
         setState(() {
           _currentFilterName = filter.displayName;
         });
@@ -126,6 +113,10 @@ class _MetadataFilterExampleState extends State<MetadataFilterExample> {
     } catch (e) {
       debugPrint('Error applying filter: $e');
       _showErrorSnackBar('Failed to apply filter: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _busyFilterIds.remove(filterId));
+      }
     }
   }
 
@@ -139,8 +130,16 @@ class _MetadataFilterExampleState extends State<MetadataFilterExample> {
       } else {
         // Need to download first
         _showDownloadingSnackBar(filter.displayName);
-        await _nosmai.downloadCloudFilter(filter.id);
-        return null; // Return null to indicate download is in progress
+        final response =
+            await _nosmai.downloadCloudFilter(filter.cloudIdentifier);
+        final success = response['success'] == true;
+        final path = response['path'] ?? response['localPath'];
+        if (success && path is String && path.isNotEmpty) {
+          return path;
+        }
+        throw StateError(
+          response['error']?.toString() ?? 'Filter download failed',
+        );
       }
     }
     return null;
@@ -174,7 +173,9 @@ class _MetadataFilterExampleState extends State<MetadataFilterExample> {
       child: ActionChip(
         avatar: Icon(config.icon, color: config.color, size: 18),
         label: Text(filter.displayName),
-        onPressed: () => _applyFilter(filter),
+        onPressed: _busyFilterIds.contains(filter.cloudIdentifier)
+            ? null
+            : () => _applyFilter(filter),
         backgroundColor: config.color.withAlpha(26),
       ),
     );

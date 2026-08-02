@@ -10,7 +10,7 @@ Pod::Spec.new do |s|
     The API key is used to initialize the camera view and enable filtering capabilities.
   DESC
   s.homepage         = 'https://github.com/nosmai/nosmai_camera_sdk_flutter'
-  s.license          = { :type => 'MIT', :file => '../LICENSE' }
+  s.license          = { :type => 'Commercial', :file => '../LICENSE' }
   s.author           = { 'Nosmai' => 'admin@nosmai.com' }
   s.source           = { :git => 'https://github.com/nosmai/nosmai_camera_sdk_flutter.git', :tag => s.version.to_s }
   s.dependency 'Flutter'

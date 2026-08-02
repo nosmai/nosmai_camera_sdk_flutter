@@ -57,19 +57,6 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  # To add assets to your application, add an assets section, like this:
-  # Note: To add new filters, create a folder in assets/nosmai_filters/ with:
-  #   - {filter_name}_manifest.json
-  #   - {filter_name}_preview.png
-  #   - {filter_name}.nosmai
-  assets:
-    - assets/filters/
-    # - assets/nosmai_filters/color_invert/
-    # - assets/nosmai_filters/khaby_lame/
-    # - assets/nosmai_filters/text_filter/
-    # - assets/filters/
-    # Add more filters here as: - assets/nosmai_filters/{filter_name}/
-
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
 

@@ -3,6 +3,12 @@
 #import <nosmai/Nosmai.h>
 #import <nosmai/NosmaiSDK.h>
 
+#if DEBUG
+#define NOSMAI_PLUGIN_LOG(...) NSLog(__VA_ARGS__)
+#else
+#define NOSMAI_PLUGIN_LOG(...) do { } while (0)
+#endif
+
 // Custom UIView subclass that handles layout updates
 @interface NosmaiNativePreviewView : UIView
 @end
@@ -260,7 +266,7 @@ static __weak NosmaiCameraPreviewView* sActivePreviewView = nil;
         
         // Detach from previous view if needed
         if (self.isAttached && !self.wasDetachedGracefully) {
-            NSLog(@"[NosmaiCameraPreview] forced detach before reattach (view=%p)", self->_nativeView);
+            NOSMAI_PLUGIN_LOG(@"[NosmaiCameraPreview] forced detach before reattach (view=%p)", self->_nativeView);
             [core.camera detachFromView];
             self.isAttached = NO;
         }
@@ -307,7 +313,7 @@ static __weak NosmaiCameraPreviewView* sActivePreviewView = nil;
     NosmaiCore* core = [NosmaiCore shared];
     
 #ifdef DEBUG
-    NSLog(@"[NosmaiCameraPreview] completeAttachment (view=%p, attached=%d)", self->_nativeView, self.isAttached);
+    NOSMAI_PLUGIN_LOG(@"[NosmaiCameraPreview] completeAttachment (view=%p, attached=%d)", self->_nativeView, self.isAttached);
 #endif
     // Essential dual attachment (the actual fix)
     [core.camera attachToView:self->_nativeView];
@@ -435,7 +441,7 @@ static __weak NosmaiCameraPreviewView* sActivePreviewView = nil;
     // Use timeout to avoid blocking main thread forever
     dispatch_time_t timeout = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC));
     if (dispatch_semaphore_wait(self.setupSemaphore, timeout) != 0) {
-        NSLog(@"[NosmaiCameraPreview] Timeout waiting for semaphore in detach");
+        NOSMAI_PLUGIN_LOG(@"[NosmaiCameraPreview] Timeout waiting for semaphore in detach");
         // Proceed anyway if we are deallocating or force detaching, 
         // but strictly speaking we should be careful.
         // For now, just log and skip to avoid ANR.
@@ -444,7 +450,7 @@ static __weak NosmaiCameraPreviewView* sActivePreviewView = nil;
     
     NosmaiCore* core = [NosmaiCore shared];
     if (core && core.isInitialized && self.isAttached) {
-        NSLog(@"[NosmaiCameraPreview] detachCameraGracefully (view=%p)", self->_nativeView);
+        NOSMAI_PLUGIN_LOG(@"[NosmaiCameraPreview] detachCameraGracefully (view=%p)", self->_nativeView);
         [core.camera detachFromView];
         self.isAttached = NO;
         self.wasDetachedGracefully = YES;

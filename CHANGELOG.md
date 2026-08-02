@@ -5,6 +5,15 @@
 - Bundled the Android SDK dependency and removed source-repository coupling.
 - Added iOS privacy manifest packaging and synchronized pod/package versions.
 - Added package tests and publish exclusions.
+- Removed license keys and test-only controls from the example application.
+- Hardened dispose callbacks and native cloud download concurrency.
+- Disabled plugin-internal logs in release builds.
+- Documented physical-device and ARM64 requirements.
+- Updated the package to the Nosmai proprietary commercial license.
+- Migrated Android local-filter discovery from the removed
+  `AssetManifest.json` file to Flutter's supported `AssetManifest` API.
+- Removed bundled `.nosmai` binaries and the loose-filter test UI from the
+  example application.
 
 ## 3.0.5
 - **IMPROVED**: Enhanced rendering engine for better performance and smoother visual output

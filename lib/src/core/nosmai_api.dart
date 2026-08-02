@@ -98,12 +98,14 @@ class NosmaiFlutter {
   // Internal dispatchers for native callbacks
   static void dispatchNativeError(NosmaiError error) {
     final inst = NosmaiFlutter.instance;
+    if (inst._isDisposed) return;
     inst._errorController ??= StreamController<NosmaiError>.broadcast();
     inst._errorController!.add(error);
   }
 
   static void dispatchNativeDownloadProgress(NosmaiDownloadProgress progress) {
     final inst = NosmaiFlutter.instance;
+    if (inst._isDisposed) return;
     inst._downloadProgressController ??=
         StreamController<NosmaiDownloadProgress>.broadcast();
     inst._downloadProgressController!.add(progress);
@@ -111,12 +113,14 @@ class NosmaiFlutter {
 
   static void dispatchNativeRecordingProgress(double durationSeconds) {
     final inst = NosmaiFlutter.instance;
+    if (inst._isDisposed) return;
     inst._recordingProgressController ??= StreamController<double>.broadcast();
     inst._recordingProgressController!.add(durationSeconds);
   }
 
   static void dispatchNativeLicenseStatus(NosmaiLicenseStatus status) {
     final inst = NosmaiFlutter.instance;
+    if (inst._isDisposed) return;
     inst._licenseStatusController ??=
         StreamController<NosmaiLicenseStatus>.broadcast();
     inst._licenseStatusController!.add(status);
@@ -124,6 +128,7 @@ class NosmaiFlutter {
 
   static void dispatchNativeActiveEffects(NosmaiActiveEffects state) {
     final inst = NosmaiFlutter.instance;
+    if (inst._isDisposed) return;
     inst._activeEffectsController ??=
         StreamController<NosmaiActiveEffects>.broadcast();
     inst._activeEffectsController!.add(state);
@@ -2128,7 +2133,7 @@ class NosmaiFlutter {
 
     _isDisposed = true;
 
-    _performAsyncCleanup();
+    unawaited(_performAsyncCleanup());
 
     _errorController?.close();
     _downloadProgressController?.close();
@@ -2144,39 +2149,37 @@ class NosmaiFlutter {
   }
 
   /// Internal async cleanup
-  void _performAsyncCleanup() async {
-    try {
-      if (_isRecording) {
-        await stopRecording().timeout(
-          const Duration(seconds: 5),
-          onTimeout: () {
-            return NosmaiRecordingResult(
-                success: false, duration: 0, fileSize: 0);
-          },
-        );
-      }
+  Future<void> _performAsyncCleanup() async {
+    final platform = NosmaiFlutterPlatform.instance;
 
-      if (_isProcessing) {
-        await stopProcessing().timeout(
-          const Duration(seconds: 3),
-          onTimeout: () {},
-        );
+    if (_isRecording) {
+      try {
+        await platform.stopRecording().timeout(const Duration(seconds: 5));
+      } catch (_) {
+        // Continue cleanup even if recording shutdown fails.
       }
-
-      if (_isInitialized) {
-        await NosmaiFlutterPlatform.instance.cleanup().timeout(
-              const Duration(seconds: 5),
-              onTimeout: () {},
-            );
-      }
-
-      _isInitialized = false;
-      _isProcessing = false;
-      _isRecording = false;
-      _activeOperations.clear();
-    } catch (e) {
-      // Cleanup error ignored
     }
+
+    if (_isProcessing) {
+      try {
+        await platform.stopProcessing().timeout(const Duration(seconds: 3));
+      } catch (_) {
+        // Continue cleanup even if processing shutdown fails.
+      }
+    }
+
+    if (_isInitialized) {
+      try {
+        await platform.cleanup().timeout(const Duration(seconds: 5));
+      } catch (_) {
+        // Native cleanup is best-effort during dispose.
+      }
+    }
+
+    _isInitialized = false;
+    _isProcessing = false;
+    _isRecording = false;
+    _activeOperations.clear();
   }
 
   /// Check if SDK is initialized and not disposed

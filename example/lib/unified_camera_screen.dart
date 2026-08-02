@@ -1,8 +1,4 @@
-// ignore_for_file: avoid_print, use_build_context_synchronously
-import 'dart:convert' show json;
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:nosmai_camera_sdk/nosmai_camera_sdk.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -35,11 +31,6 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
   bool _isRecording = false;
   bool _isFrontCamera = true;
 
-  // Debug (.nosmai) filters sheet — the only external-filter list we keep.
-  bool _isDebugFiltersLoading = false;
-  FilterItem? _activeFilter;
-  List<NosmaiFilter> _debugFilters = [];
-
   // UI Controllers
   late AnimationController _recordButtonController;
 
@@ -69,11 +60,26 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
 
   // Beauty category labels + icons (first 5 are makeup with variant chips).
   static const List<String> _beautyCats = [
-    'Lipstick', 'Eyeshadow', 'Blusher', 'Eyelash', 'Eyebrow',
-    'Skin', 'Adjust', 'Color', 'Teeth',
+    'Lipstick',
+    'Eyeshadow',
+    'Blusher',
+    'Eyelash',
+    'Eyebrow',
+    'Skin',
+    'Adjust',
+    'Color',
+    'Teeth',
   ];
   static const List<String> _beautyCatIcons = [
-    '💋', '🎨', '🌸', '👁️', '✏️', '✨', '🎛️', '🌈', '🦷',
+    '💋',
+    '🎨',
+    '🌸',
+    '👁️',
+    '✏️',
+    '✨',
+    '🎛️',
+    '🌈',
+    '🦷',
   ];
   // Variant labels — order matches the style enum ordinals (0,1,2).
   static const List<List<String>> _makeupVariants = [
@@ -100,105 +106,12 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
     );
   }
 
-  Future<List<NosmaiFilter>> _loadDebugFilters() async {
-    if (_debugFilters.isNotEmpty) return _debugFilters;
-
-    setState(() {
-      _isDebugFiltersLoading = true;
-    });
-
-    try {
-      final filters = await _nosmai.getDebugFilters();
-      if (mounted) {
-        setState(() {
-          _debugFilters = filters;
-        });
-      }
-      return filters;
-    } catch (e) {
-      debugPrint('Error loading debug filters: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to load filters: $e'),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
-      return const [];
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isDebugFiltersLoading = false;
-        });
-      }
-    }
-  }
-
-  Future<void> _openAllFiltersSheet() async {
-    final filters = await _loadDebugFilters();
-    if (!mounted) return;
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: const Color(0xFF151515),
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (context) => _buildAllFiltersSheet(filters),
-    );
-  }
-
-  Future<void> _applyDebugFilter(NosmaiFilter filter) async {
-    if (filter.path.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${filter.displayName} path is empty'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
-    Navigator.pop(context);
-
-    final item = FilterItem(
-      id: filter.path,
-      name: filter.displayName,
-      type: FilterType.effect,
-      path: filter.path,
-    );
-
-    setState(() {
-      _activeFilter = item;
-    });
-
-    try {
-      await _nosmai.applyEffect(filter.path);
-    } catch (e) {
-      debugPrint('Error applying debug filter: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to apply ${filter.displayName}: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
-  }
-
   Future<void> _resetAllFilters() async {
     try {
       await _nosmai.removeAllMakeup();
       await _nosmai.removeBuiltInFilters();
       await _nosmai.removeAllFilters();
       _resetBeautyState();
-      setState(() {
-        _activeFilter = null;
-      });
     } catch (e) {
       debugPrint('Error resetting filters: $e');
     }
@@ -255,9 +168,6 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
   }
 
   Future<void> _capturePhoto() async {
-    // Add haptic feedback
-    HapticFeedback.mediumImpact();
-
     try {
       final result = await _nosmai.capturePhoto();
 
@@ -569,199 +479,6 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
     }
   }
 
-  Future<bool> hasOldFilterStructure() async {
-    try {
-      final manifestContent = await rootBundle.loadString('AssetManifest.json');
-      final Map<String, dynamic> manifestMap = json.decode(manifestContent);
-
-      // Check if any asset starts with 'assets/filters/' and ends with '.nosmai'
-      final hasOldFilters = manifestMap.keys.any((String key) =>
-          key.startsWith('assets/filters/') && key.endsWith('.nosmai'));
-
-      return hasOldFilters;
-    } catch (e) {
-      return false;
-    }
-  }
-
-  Future<void> testFlash() async {
-    print('🔦 Flash Test Started!');
-    try {
-      // Set to ON
-      print('Setting flash to ON...');
-      bool success = await _nosmai.setFlashMode(NosmaiFlashMode.on);
-      print(success ? '✅ Flash set to ON' : '❌ Failed to set flash to ON');
-      final modeAfterOn = await _nosmai.getFlashMode();
-      print('   Verified: ${modeAfterOn.name}');
-
-      await Future.delayed(const Duration(seconds: 1));
-
-      // Set to AUTO
-      print('\nSetting flash to AUTO...');
-      success = await _nosmai.setFlashMode(NosmaiFlashMode.auto);
-      print(success ? '✅ Flash set to AUTO' : '❌ Failed to set flash to AUTO');
-      final modeAfterAuto = await _nosmai.getFlashMode();
-      print('   Verified: ${modeAfterAuto.name}');
-
-      await Future.delayed(const Duration(seconds: 1));
-
-      // Set to OFF
-      print('\nSetting flash to OFF...');
-      success = await _nosmai.setFlashMode(NosmaiFlashMode.off);
-      print(success ? '✅ Flash set to OFF' : '❌ Failed to set flash to OFF');
-      final modeAfterOff = await _nosmai.getFlashMode();
-      print('   Verified: ${modeAfterOff.name}');
-
-      // Test Torch Mode
-      print('\n🔦 Testing Torch Mode...');
-
-      // Set torch to ON
-      print('Setting torch to ON...');
-      success = await _nosmai.setTorchMode(NosmaiTorchMode.on);
-      print(success ? '✅ Torch set to ON' : '❌ Failed to set torch to ON');
-      final torchAfterOn = await _nosmai.getTorchMode();
-      print('   Verified: ${torchAfterOn.name}');
-
-      await Future.delayed(const Duration(seconds: 2));
-
-      // Set torch to OFF
-      print('\nSetting torch to OFF...');
-      success = await _nosmai.setTorchMode(NosmaiTorchMode.off);
-      print(success ? '✅ Torch set to OFF' : '❌ Failed to set torch to OFF');
-      final torchAfterOff = await _nosmai.getTorchMode();
-      print('   Verified: ${torchAfterOff.name}');
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Flash/Torch test completed! Check console.'),
-            backgroundColor: Colors.green,
-            duration: Duration(seconds: 2),
-          ),
-        );
-      }
-
-      print('\n✅ Flash Test Complete!');
-    } catch (e) {
-      print('❌ Flash Test Error: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Flash Test Error: $e'),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> testFilter() async {
-    print("================= ${await hasOldFilterStructure()}");
-    print('🔘 FloatingActionButton pressed!');
-    try {
-      // Get local filters from nosmai_filters structure
-      final localFilters = await _nosmai.getLocalFilters();
-
-      print('📊 Local Filters (nosmai_filters): ${localFilters.length}');
-
-      if (localFilters.isNotEmpty) {
-        print('✅ Success!');
-        print('   Filter Count: ${localFilters.length}');
-
-        // Print all filters with their metadata
-        for (var i = 0; i < localFilters.length; i++) {
-          final filter = localFilters[i];
-          print('\n📋 Filter ${i + 1}:');
-          print('   - ID: ${filter.id}');
-          print('   - Name: ${filter.name}');
-          print('   - Display Name: ${filter.displayName}');
-          print('   - Description: ${filter.description}');
-          print('   - Filter Type: ${filter.sourceType.name}');
-          print('   - Version: ${filter.version}');
-          print('   - Author: ${filter.author}');
-          print('   - Tags: ${filter.tags}');
-          print('   - Path: ${filter.path}');
-        }
-
-        // Show snackbar
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Found ${localFilters.length} local filters',
-              ),
-              backgroundColor: Colors.green,
-              duration: const Duration(seconds: 2),
-            ),
-          );
-
-          // Apply text filter (localFilters[2])
-          await _nosmai.applyEffect(localFilters[1].path);
-          print('✅ Text filter applied!');
-
-          // Wait 2 seconds
-          await Future.delayed(const Duration(seconds: 2));
-
-          // Get parameters
-          List<FilterParameter> params = await _nosmai.getEffectParameters();
-          print('📋 Found ${params.length} parameters');
-
-          // Update text parameter
-          for (var param in params) {
-            print('\nParameter: ${param.name} (${param.type})');
-
-            if (param.type == 'string' && param.name == 'headerText') {
-              // Change text to "Nosmai Rocks! 🚀"
-              final success = await _nosmai.setEffectParameterString(
-                param.name,
-                'Nosmai Rocks! 🚀',
-              );
-
-              if (success) {
-                print('✅ Text updated successfully to: "Nosmai Rocks! 🚀"');
-              } else {
-                print('❌ Failed to update text');
-              }
-            }
-
-            if (param.type == 'float') {
-              final currentValue =
-                  await _nosmai.getEffectParameterValue(param.name);
-              print('  Current ${param.name}: $currentValue');
-            }
-          }
-        }
-      } else {
-        print('❌ No filters found');
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('No local filters found'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      print('❌ Error calling getLocalFilters: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> testCamera() async {
-    await _nosmai.pauseCamera();
-    await Future.delayed(const Duration(seconds: 5));
-    await _nosmai.resumeCamera();
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -807,30 +524,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                         },
                       ),
 
-                      // Center controls
-                      Row(
-                        children: [
-                          if (_activeFilter != null)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withAlpha(51),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                _activeFilter!.name,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
+                      const SizedBox.shrink(),
 
                       // Right controls
                       Row(
@@ -853,22 +547,6 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                     ],
                   ),
                 ),
-              ),
-            ),
-          ),
-
-          Positioned(
-            left: 20,
-            top: MediaQuery.of(context).size.height * 0.43,
-            child: Tooltip(
-              message: 'All filters',
-              child: _buildActionButton(
-                icon: _isDebugFiltersLoading
-                    ? Icons.hourglass_empty_rounded
-                    : Icons.folder_special_rounded,
-                onTap: _isDebugFiltersLoading ? () {} : _openAllFiltersSheet,
-                isActive: _debugFilters.isNotEmpty,
-                size: 20,
               ),
             ),
           ),
@@ -906,13 +584,6 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                             children: [
-                              // Gallery
-                              _buildActionButton(
-                                icon: Icons.photo_library_rounded,
-                                onTap: () {},
-                                size: 20,
-                              ),
-
                               // Capture Photo
                               _buildActionButton(
                                 icon: Icons.camera_alt_rounded,
@@ -1025,7 +696,6 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                 ),
               ),
             ),
-
         ],
       ),
     );
@@ -1074,162 +744,6 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
         child: Icon(icon, color: Colors.white, size: size),
       ),
     );
-  }
-
-  Widget _buildAllFiltersSheet(List<NosmaiFilter> filters) {
-    final height = MediaQuery.of(context).size.height * 0.58;
-
-    return SafeArea(
-      child: SizedBox(
-        height: height,
-        child: Column(
-          children: [
-            Container(
-              width: 40,
-              height: 4,
-              margin: const EdgeInsets.only(top: 12, bottom: 12),
-              decoration: BoxDecoration(
-                color: Colors.white.withAlpha(77),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.folder_special_rounded,
-                    color: Colors.white,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'All Debug Filters',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    '${filters.length}',
-                    style: TextStyle(
-                      color: Colors.white.withAlpha(153),
-                      fontSize: 13,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            Expanded(
-              child: filters.isEmpty
-                  ? Center(
-                      child: Text(
-                        'No .nosmai filters found',
-                        style: TextStyle(
-                          color: Colors.white.withAlpha(153),
-                          fontSize: 14,
-                        ),
-                      ),
-                    )
-                  : GridView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 3,
-                        mainAxisSpacing: 12,
-                        crossAxisSpacing: 12,
-                        childAspectRatio: 0.88,
-                      ),
-                      itemCount: filters.length,
-                      itemBuilder: (context, index) {
-                        final filter = filters[index];
-                        final isActive = _activeFilter?.id == filter.path;
-                        return GestureDetector(
-                          onTap: () => _applyDebugFilter(filter),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: isActive
-                                  ? const Color(0xFF6C5CE7).withAlpha(179)
-                                  : Colors.white.withAlpha(18),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: isActive
-                                    ? const Color(0xFF6C5CE7)
-                                    : Colors.white.withAlpha(38),
-                              ),
-                            ),
-                            padding: const EdgeInsets.all(10),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  _iconForFilter(filter),
-                                  color: Colors.white,
-                                  size: 24,
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  filter.displayName,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  _labelForFilter(filter),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: Colors.white.withAlpha(153),
-                                    fontSize: 10,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  IconData _iconForFilter(NosmaiFilter filter) {
-    switch (filter.sourceType) {
-      case NosmaiFilterSourceType.filter:
-        return Icons.palette_rounded;
-      case NosmaiFilterSourceType.background:
-        return Icons.image_rounded;
-      case NosmaiFilterSourceType.beautyEffect:
-        return Icons.face_retouching_natural;
-      case NosmaiFilterSourceType.effect:
-        return Icons.auto_awesome;
-    }
-  }
-
-  String _labelForFilter(NosmaiFilter filter) {
-    switch (filter.sourceType) {
-      case NosmaiFilterSourceType.filter:
-        return 'filter';
-      case NosmaiFilterSourceType.background:
-        return 'background';
-      case NosmaiFilterSourceType.beautyEffect:
-        return 'beauty';
-      case NosmaiFilterSourceType.effect:
-        return 'effect';
-    }
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -1312,7 +826,8 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
             const SizedBox(height: 2),
             Text(
               'Tap a category — makeup shows styles, the rest show sliders.',
-              style: TextStyle(color: Colors.white.withAlpha(140), fontSize: 12),
+              style:
+                  TextStyle(color: Colors.white.withAlpha(140), fontSize: 12),
             ),
             const SizedBox(height: 14),
             _sectionLabel('CATEGORY'),
@@ -1357,7 +872,8 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
         margin: const EdgeInsets.only(right: 8),
         padding: const EdgeInsets.symmetric(vertical: 8),
         decoration: BoxDecoration(
-          color: selected ? const Color(0xFF6C5CE7) : Colors.white.withAlpha(20),
+          color:
+              selected ? const Color(0xFF6C5CE7) : Colors.white.withAlpha(20),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color:
@@ -1676,31 +1192,4 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
     _recordButtonController.dispose();
     super.dispose();
   }
-}
-
-// Data Models
-enum FilterType { slider, toggle, effect }
-
-/// Lightweight descriptor for an applied filter — used by the debug (.nosmai)
-/// filters sheet and the active-filter chip.
-class FilterItem {
-  final String id;
-  final String name;
-  final FilterType type;
-  double value;
-  final double min;
-  final double max;
-  String? path;
-  final bool isDownloaded;
-
-  FilterItem({
-    required this.id,
-    required this.name,
-    required this.type,
-    this.value = 0.0,
-    this.min = 0.0,
-    this.max = 1.0,
-    this.path,
-    this.isDownloaded = true, // Default to true for local filters
-  });
 }

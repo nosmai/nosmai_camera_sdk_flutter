@@ -20,8 +20,11 @@ discovery.
 
 | Platform | Status |
 |----------|--------|
-| iOS      | Supported, iOS 15.0+ |
-| Android  | Supported, API 21+ |
+| iOS      | iOS 15.0+, physical ARM64 device |
+| Android  | API 21+, ARM64 (`arm64-v8a`) device |
+
+The iOS simulator slice is provided for link compatibility only. Camera,
+rendering, filters, and recording must be tested on a physical iOS device.
 
 ## Installation
 
@@ -66,13 +69,25 @@ The Android SDK AAR is bundled with the plugin. Consuming apps do not need to
 copy or declare the AAR separately. The current native SDK supports ARM64
 Android devices (`arm64-v8a`).
 
+Restrict the consuming app to the supported ABI in
+`android/app/build.gradle`:
+
+```gradle
+android {
+  defaultConfig {
+    ndk {
+      abiFilters "arm64-v8a"
+    }
+  }
+}
+```
+
 Add permissions to `android/app/src/main/AndroidManifest.xml`:
 
 ```xml
 <uses-permission android:name="android.permission.CAMERA"/>
 <uses-permission android:name="android.permission.RECORD_AUDIO"/>
 <uses-permission android:name="android.permission.INTERNET"/>
-<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
 ```
 
 ## Basic Usage
@@ -82,9 +97,20 @@ import 'package:nosmai_camera_sdk/nosmai_camera_sdk.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await NosmaiFlutter.initialize('YOUR_LICENSE_KEY');
+  const licenseKey = String.fromEnvironment('NOSMAI_LICENSE_KEY');
+  if (licenseKey.isEmpty) {
+    throw StateError('NOSMAI_LICENSE_KEY is required');
+  }
+  await NosmaiFlutter.initialize(licenseKey);
   runApp(const MyApp());
 }
+```
+
+Pass the key at build or run time. Do not commit production keys to source
+control:
+
+```bash
+flutter run --dart-define=NOSMAI_LICENSE_KEY=YOUR_LICENSE_KEY
 ```
 
 ```dart
@@ -123,6 +149,9 @@ await nosmai.clearAll();       // AR, filter, beauty, and background
 
 ## Local Filters
 
+The plugin and its example app do not ship any `.nosmai` filter binaries.
+Add only the licensed filters owned by your application to the consuming app.
+
 Production local filters should use the manifest-based folder structure:
 
 ```text
@@ -151,6 +180,9 @@ final effects = await nosmai.getLocalEffects();
 final backgrounds = await nosmai.getLocalBackgrounds();
 final beauty = await nosmai.getLocalBeautyEffects();
 ```
+
+The plugin uses Flutter's supported `AssetManifest` API to discover declared
+assets. It does not depend on the removed `AssetManifest.json` build file.
 
 ## Debug Filters
 
@@ -199,7 +231,7 @@ final pagination = nosmai.lastPaginationInfo;
 Download and apply a cloud filter:
 
 ```dart
-final result = await nosmai.downloadCloudFilter(filter.id);
+final result = await nosmai.downloadCloudFilter(filter.cloudIdentifier);
 final path = result['path'] as String?;
 if (path != null) {
   await nosmai.applyEffect(path);
@@ -243,4 +275,7 @@ await nosmai.cleanup();
 
 ## License
 
-MIT License. Nosmai SDK usage requires separate licensing.
+This plugin and the bundled native SDKs are proprietary commercial software.
+Use, modification, redistribution, reverse engineering, or sublicensing is not
+permitted without written authorization from Nosmai. A valid license agreement
+and platform license key are required. See [LICENSE](LICENSE).

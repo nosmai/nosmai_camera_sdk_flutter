@@ -45,6 +45,19 @@ android {
         test.java.srcDirs += "src/test/kotlin"
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
+    buildTypes {
+        debug {
+            buildConfigField "boolean", "NOSMAI_INTERNAL_LOGS", "true"
+        }
+        release {
+            buildConfigField "boolean", "NOSMAI_INTERNAL_LOGS", "false"
+        }
+    }
+
     defaultConfig {
         minSdk = 21
         consumerProguardFiles 'consumer-rules.pro'
@@ -54,12 +67,8 @@ android {
     }
 
     dependencies {
-        // DEV-ONLY (debug testing): source-link the SDK module instead of the
-        // pre-built .aar so SDK source changes apply WITHOUT rebuilding/copying
-        // nosmai-release.aar. Needs ':nosmai' in example/android/settings.gradle.
-        // TO REVERT: uncomment the .aar line and comment out project(':nosmai').
-        // implementation(name: 'nosmai-release', ext: 'aar')
-        implementation project(':nosmai')
+        // Production SDK binary. Keep this filename stable for plugin consumers.
+        implementation(name: 'nosmai-release', ext: 'aar')
 
         // Test dependencies
         testImplementation("org.jetbrains.kotlin:kotlin-test")

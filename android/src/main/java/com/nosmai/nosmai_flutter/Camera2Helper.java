@@ -19,7 +19,6 @@ import android.media.Image;
 import android.media.ImageReader;
 import android.os.Handler;
 import android.os.HandlerThread;
-import android.util.Log;
 import android.util.Size;
 import android.view.Surface;
 
@@ -156,7 +155,7 @@ public class Camera2Helper {
 
     public boolean startCamera() {
         if (isCameraStarting() || isCameraOpened()) {
-            Log.d(TAG, "Camera start ignored; open is already active or pending");
+            NosmaiLog.d(TAG, "Camera start ignored; open is already active or pending");
             return true;
         }
         startBackgroundThread();
@@ -164,13 +163,13 @@ public class Camera2Helper {
     }
 
     public void stopCamera() {
-        Log.d(TAG, "Stopping camera...");
+        NosmaiLog.d(TAG, "Stopping camera...");
         try {
             closeCamera();
             stopBackgroundThread();
-            Log.d(TAG, "✅ Camera stopped successfully");
+            NosmaiLog.d(TAG, "✅ Camera stopped successfully");
         } catch (Exception e) {
-            Log.e(TAG, "Error during camera stop: " + e.getMessage());
+            NosmaiLog.e(TAG, "Error during camera stop: " + e.getMessage());
         }
     }
 
@@ -198,7 +197,7 @@ public class Camera2Helper {
                 mBackgroundThread = null;
                 mBackgroundHandler = null;
             } catch (InterruptedException e) {
-                Log.e(TAG, "Interrupted when stopping background thread", e);
+                NosmaiLog.e(TAG, "Interrupted when stopping background thread", e);
             }
         }
     }
@@ -207,7 +206,7 @@ public class Camera2Helper {
     private boolean openCamera() {
         if (ActivityCompat.checkSelfPermission(mContext, Manifest.permission.CAMERA)
                 != PackageManager.PERMISSION_GRANTED) {
-            Log.e(TAG, "No camera permission");
+            NosmaiLog.e(TAG, "No camera permission");
             return false;
         }
 
@@ -216,7 +215,7 @@ public class Camera2Helper {
         try {
             String cameraId = getCameraId(manager);
             if (cameraId == null) {
-                Log.e(TAG, "Failed to find appropriate camera");
+                NosmaiLog.e(TAG, "Failed to find appropriate camera");
                 return false;
             }
 
@@ -225,7 +224,7 @@ public class Camera2Helper {
             StreamConfigurationMap map =
                     mCameraCharacteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             if (map == null) {
-                Log.e(TAG, "Cannot get available preview sizes");
+                NosmaiLog.e(TAG, "Cannot get available preview sizes");
                 return false;
             }
 
@@ -239,7 +238,7 @@ public class Camera2Helper {
                 outputSizes = map.getOutputSizes(SurfaceTexture.class);
             }
             if (outputSizes == null || outputSizes.length == 0) {
-                Log.e(TAG, "No supported camera output sizes available");
+                NosmaiLog.e(TAG, "No supported camera output sizes available");
                 return false;
             }
 
@@ -249,14 +248,14 @@ public class Camera2Helper {
             // fps drop. Capping to 1280x720 matches both cameras (~0.9M px) and lifts
             // back-camera fps with no visible quality loss on a phone preview.
             mPreviewSize = chooseOptimalSize(outputSizes, mTargetWidth, mTargetHeight);
-            Log.i(TAG, "📐 Selected preview size: " + mPreviewSize.getWidth()
+            NosmaiLog.i(TAG, "📐 Selected preview size: " + mPreviewSize.getWidth()
                     + "x" + mPreviewSize.getHeight()
                     + ", sensorOrientation=" + mSensorOrientation
                     + ", inputMode=" + mInputMode);
 
             if (mInputMode == InputMode.OES) {
                 if (!ensureOesPreviewSurface()) {
-                    Log.e(TAG, "OES input selected but SurfaceTexture is not ready");
+                    NosmaiLog.e(TAG, "OES input selected but SurfaceTexture is not ready");
                     return false;
                 }
                 if (mPreviewSizeCallback != null) {
@@ -282,12 +281,12 @@ public class Camera2Helper {
             manager.openCamera(cameraId, mStateCallback, mBackgroundHandler);
             return true;
         } catch (CameraAccessException e) {
-            Log.e(TAG, "Failed to access camera", e);
+            NosmaiLog.e(TAG, "Failed to access camera", e);
         } catch (InterruptedException e) {
-            Log.e(TAG, "Interrupted while trying to lock camera opening", e);
+            NosmaiLog.e(TAG, "Interrupted while trying to lock camera opening", e);
             Thread.currentThread().interrupt();
         } catch (RuntimeException e) {
-            Log.e(TAG, "Failed to open camera", e);
+            NosmaiLog.e(TAG, "Failed to open camera", e);
         }
 
         if (lockAcquired) {
@@ -311,7 +310,7 @@ public class Camera2Helper {
                 return manager.getCameraIdList()[0];
             }
         } catch (CameraAccessException e) {
-//            Log.e(TAG, "Failed to get camera ID", e);
+//            NosmaiLog.e(TAG, "Failed to get camera ID", e);
         }
         return null;
     }
@@ -346,7 +345,7 @@ public class Camera2Helper {
         public void onOpened(@NonNull CameraDevice cameraDevice) {
             releaseOpeningLockIfNeeded();
             if (mClosingCamera) {
-                Log.w(TAG, "Camera opened after close was requested; closing immediately");
+                NosmaiLog.w(TAG, "Camera opened after close was requested; closing immediately");
                 mCameraClosedLock.drainPermits();
                 cameraDevice.close();
                 mIsCameraOpened = false;
@@ -358,7 +357,7 @@ public class Camera2Helper {
 
         @Override
         public void onDisconnected(@NonNull CameraDevice cameraDevice) {
-            Log.w(TAG, "Camera device disconnected - cleaning up resources");
+            NosmaiLog.w(TAG, "Camera device disconnected - cleaning up resources");
             releaseOpeningLockIfNeeded();
             cameraDevice.close();
             mCameraDevice = null;
@@ -369,7 +368,7 @@ public class Camera2Helper {
 
         @Override
         public void onError(@NonNull CameraDevice cameraDevice, int error) {
-            Log.e(TAG, "Camera device error: " + error + " - cleaning up resources");
+            NosmaiLog.e(TAG, "Camera device error: " + error + " - cleaning up resources");
             releaseOpeningLockIfNeeded();
             cameraDevice.close();
             mCameraDevice = null;
@@ -402,7 +401,7 @@ public class Camera2Helper {
 
             if (mInputMode == InputMode.OES) {
                 if (!ensureOesPreviewSurface()) {
-                    Log.e(TAG, "Cannot create OES capture session without preview surface");
+                    NosmaiLog.e(TAG, "Cannot create OES capture session without preview surface");
                     return;
                 }
                 targets.add(mPreviewSurface);
@@ -429,7 +428,7 @@ public class Camera2Helper {
                             try {
                                 // 🚀 SMART FPS: Get best supported FPS range for optimal performance
                                 Range<Integer> fpsRange = getBestFpsRange();
-                                Log.i(TAG, "📊 Using FPS range: " + fpsRange);
+                                NosmaiLog.i(TAG, "📊 Using FPS range: " + fpsRange);
                                 mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fpsRange);
                                 
                                 // Set auto-exposure and auto-focus for stability
@@ -448,7 +447,7 @@ public class Camera2Helper {
                                 mIsCameraOpened = true;
                                 notifyCameraReady();
                             } catch (CameraAccessException | IllegalStateException e) {
-                                Log.e(TAG, "Failed to set up capture request", e);
+                                NosmaiLog.e(TAG, "Failed to set up capture request", e);
                                 closeCameraAfterFailure(cameraCaptureSession);
                                 notifyCameraError("Failed to start camera preview");
                             }
@@ -457,13 +456,13 @@ public class Camera2Helper {
                         @Override
                         public void onConfigureFailed(
                                 @NonNull CameraCaptureSession cameraCaptureSession) {
-                            Log.e(TAG, "Failed to configure capture session");
+                            NosmaiLog.e(TAG, "Failed to configure capture session");
                             closeCameraAfterFailure(cameraCaptureSession);
                             notifyCameraError("Failed to configure capture session");
                         }
                     }, mBackgroundHandler);
         } catch (CameraAccessException e) {
-            Log.e(TAG, "Failed to create capture session", e);
+            NosmaiLog.e(TAG, "Failed to create capture session", e);
             closeCameraAfterFailure(null);
             notifyCameraError("Failed to create capture session");
         }
@@ -475,7 +474,7 @@ public class Camera2Helper {
         mClosingCamera = true;
         try {
             if (!mCameraOpenCloseLock.tryAcquire(CAMERA_OPEN_CLOSE_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
-                Log.w(TAG, "Timed out waiting to lock camera closing; skipping blocking close");
+                NosmaiLog.w(TAG, "Timed out waiting to lock camera closing; skipping blocking close");
                 if (mImageReader != null) {
                     mImageReader.close();
                     mImageReader = null;
@@ -493,7 +492,7 @@ public class Camera2Helper {
                     mCaptureSession.stopRepeating();
                     mCaptureSession.abortCaptures();
                 } catch (CameraAccessException | IllegalStateException e) {
-                    Log.d(TAG, "Capture session already stopping: " + e.getMessage());
+                    NosmaiLog.d(TAG, "Capture session already stopping: " + e.getMessage());
                 }
                 mCaptureSession.close();
                 mCaptureSession = null;
@@ -519,7 +518,7 @@ public class Camera2Helper {
             mLastBufferSize = 0;
             
         } catch (InterruptedException e) {
-            Log.e(TAG, "Interrupted while trying to lock camera closing", e);
+            NosmaiLog.e(TAG, "Interrupted while trying to lock camera closing", e);
             Thread.currentThread().interrupt();
         } finally {
             if (lockAcquired) {
@@ -530,10 +529,10 @@ public class Camera2Helper {
         if (waitForDeviceClosed) {
             try {
                 if (!mCameraClosedLock.tryAcquire(CAMERA_DEVICE_CLOSE_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
-                    Log.w(TAG, "Timed out waiting for camera close callback");
+                    NosmaiLog.w(TAG, "Timed out waiting for camera close callback");
                 }
             } catch (InterruptedException e) {
-                Log.e(TAG, "Interrupted while waiting for camera close callback", e);
+                NosmaiLog.e(TAG, "Interrupted while waiting for camera close callback", e);
                 Thread.currentThread().interrupt();
             }
         }
@@ -626,7 +625,7 @@ public class Camera2Helper {
         try {
             mCaptureSession.close();
         } catch (Throwable t) {
-            Log.d(TAG, "Capture session already closed: " + t.getMessage());
+            NosmaiLog.d(TAG, "Capture session already closed: " + t.getMessage());
         } finally {
             mCaptureSession = null;
         }
@@ -684,7 +683,7 @@ public class Camera2Helper {
                     );
             
                 } catch (final Exception e) {
-                    Log.e(TAG, "onImageAvailable: ", e);
+                    NosmaiLog.e(TAG, "onImageAvailable: ", e);
                 } finally {
                     if (image != null) {
                         image.close();
@@ -781,7 +780,7 @@ public class Camera2Helper {
                 mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
                 mCaptureSession.setRepeatingRequest(mPreviewRequestBuilder.build(), null, mBackgroundHandler);
             } catch (CameraAccessException | IllegalStateException e) {
-                Log.e(TAG, "Failed to update flash mode", e);
+                NosmaiLog.e(TAG, "Failed to update flash mode", e);
             }
         }
     }
@@ -793,7 +792,7 @@ public class Camera2Helper {
     public void switchCamera() {
         // For a full implementation, we would need to restructure the class
         // For now, we'll just log that camera switching was requested
-        Log.w(TAG, "Camera switching requested but requires app restart for full implementation");
+        NosmaiLog.w(TAG, "Camera switching requested but requires app restart for full implementation");
     }
     
     /**
@@ -802,7 +801,7 @@ public class Camera2Helper {
      */
     private Range<Integer> getBestFpsRange() {
         if (mCameraCharacteristics == null) {
-            Log.w(TAG, "⚠️ Camera characteristics not available, using default 15-30 FPS");
+            NosmaiLog.w(TAG, "⚠️ Camera characteristics not available, using default 15-30 FPS");
             return new Range<>(15, 30);
         }
         
@@ -810,20 +809,20 @@ public class Camera2Helper {
             // Get all supported FPS ranges
             Range<Integer>[] fpsRanges = mCameraCharacteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
             if (fpsRanges == null || fpsRanges.length == 0) {
-                Log.w(TAG, "⚠️ No FPS ranges available, using default");
+                NosmaiLog.w(TAG, "⚠️ No FPS ranges available, using default");
                 return new Range<>(15, 30);
             }
             
             // Log all available FPS ranges for debugging
-            Log.i(TAG, "📊 Available FPS ranges:");
+            NosmaiLog.i(TAG, "📊 Available FPS ranges:");
             for (Range<Integer> range : fpsRanges) {
-                Log.i(TAG, "   - " + range.getLower() + " to " + range.getUpper() + " FPS");
+                NosmaiLog.i(TAG, "   - " + range.getLower() + " to " + range.getUpper() + " FPS");
             }
             
             // Priority 1: Try to find 30 FPS fixed
             for (Range<Integer> range : fpsRanges) {
                 if (range.getLower() >= 30 && range.getUpper() >= 30) {
-                    Log.i(TAG, "✅ Selected: 30 FPS fixed range");
+                    NosmaiLog.i(TAG, "✅ Selected: 30 FPS fixed range");
                     return new Range<>(30, 30);
                 }
             }
@@ -831,7 +830,7 @@ public class Camera2Helper {
             // Priority 2: Try to find range that includes 30 FPS
             for (Range<Integer> range : fpsRanges) {
                 if (range.getLower() <= 30 && range.getUpper() >= 30) {
-                    Log.i(TAG, "✅ Selected: Variable range with 30 FPS max");
+                    NosmaiLog.i(TAG, "✅ Selected: Variable range with 30 FPS max");
                     return range;
                 }
             }
@@ -844,11 +843,11 @@ public class Camera2Helper {
                 }
             }
             
-            Log.i(TAG, "✅ Selected: Best available range " + bestRange);
+            NosmaiLog.i(TAG, "✅ Selected: Best available range " + bestRange);
             return bestRange;
             
         } catch (Exception e) {
-            Log.e(TAG, "❌ Error getting FPS ranges: " + e.getMessage());
+            NosmaiLog.e(TAG, "❌ Error getting FPS ranges: " + e.getMessage());
             return new Range<>(15, 30);
         }
     }

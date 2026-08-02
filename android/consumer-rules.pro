@@ -29,9 +29,6 @@
 # Keep the plugin main class
 -keep class com.nosmai.nosmai_flutter.NosmaiFlutterPlugin { *; }
 
-# Preserve line number information for debugging
--keepattributes SourceFile,LineNumberTable
-
 # Keep exceptions for better error reporting
 -keepattributes Exceptions
 
