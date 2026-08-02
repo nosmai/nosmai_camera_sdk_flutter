@@ -2,7 +2,8 @@
 - Fixed iOS preview retention and stale-view camera cleanup.
 - Fixed iOS cloud filter type and pagination parity.
 - Propagated native platform failures instead of returning silent defaults.
-- Bundled the Android SDK dependency and removed source-repository coupling.
+- Removed Android source-repository coupling and documented the external AAR
+  integration required by consuming applications.
 - Added iOS privacy manifest packaging and synchronized pod/package versions.
 - Added package tests and publish exclusions.
 - Removed license keys and test-only controls from the example application.
@@ -14,6 +15,9 @@
   `AssetManifest.json` file to Flutter's supported `AssetManifest` API.
 - Removed bundled `.nosmai` binaries and the loose-filter test UI from the
   example application.
+- Moved the proprietary Android AAR and iOS framework out of the pub.dev
+  archive. Android apps now supply the release AAR, while iOS resolves
+  `NosmaiCameraSDK 3.0.0` through CocoaPods.
 
 ## 3.0.5
 - **IMPROVED**: Enhanced rendering engine for better performance and smoother visual output

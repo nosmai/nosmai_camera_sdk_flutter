@@ -14,14 +14,12 @@ Pod::Spec.new do |s|
   s.author           = { 'Nosmai' => 'admin@nosmai.com' }
   s.source           = { :git => 'https://github.com/nosmai/nosmai_camera_sdk_flutter.git', :tag => s.version.to_s }
   s.dependency 'Flutter'
+  s.dependency 'NosmaiCameraSDK', '~> 3.0.0'
   s.source_files = 'Classes/**/*'
   s.public_header_files = 'Classes/**/*.h'
   s.resource_bundles = {
     'nosmai_camera_sdk_privacy' => ['Resources/PrivacyInfo.xcprivacy']
   }
-
-  # Device implementation plus a link-compatible simulator slice.
-  s.vendored_frameworks = 'Framework/nosmai.xcframework'
 
   s.platform = :ios, '15.0'
 

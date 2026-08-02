@@ -23,8 +23,8 @@ discovery.
 | iOS      | iOS 15.0+, physical ARM64 device |
 | Android  | API 21+, ARM64 (`arm64-v8a`) device |
 
-The iOS simulator slice is provided for link compatibility only. Camera,
-rendering, filters, and recording must be tested on a physical iOS device.
+The iOS simulator is not supported. Camera, rendering, filters, and recording
+must be built and tested on a physical ARM64 iOS device.
 
 ## Installation
 
@@ -36,6 +36,9 @@ dependencies:
 ## Setup
 
 ### iOS
+
+The plugin installs the proprietary `NosmaiCameraSDK` native dependency through
+CocoaPods. Do not copy an iOS framework into the Flutter application manually.
 
 Update `ios/Podfile`:
 
@@ -65,9 +68,57 @@ Add permissions to `ios/Runner/Info.plist`:
 
 ### Android
 
-The Android SDK AAR is bundled with the plugin. Consuming apps do not need to
-copy or declare the AAR separately. The current native SDK supports ARM64
-Android devices (`arm64-v8a`).
+The proprietary Android SDK is distributed separately and is not included in
+the pub.dev package.
+
+1. Download `nosmai-sdk-3.0.0.aar` from the
+   [Android SDK v3.0.0 release](https://github.com/nosmai/camera-sdk-android/releases/tag/v3.0.0).
+2. Verify it with the release `SHA256SUMS` file.
+3. Rename it to `nosmai-release.aar` and place it at
+   `android/app/libs/nosmai-release.aar`.
+
+Add the local AAR repository to `android/build.gradle`:
+
+```gradle
+allprojects {
+  repositories {
+    google()
+    mavenCentral()
+    flatDir { dirs "${rootProject.projectDir}/app/libs" }
+  }
+}
+```
+
+For projects using Kotlin DSL, add the equivalent to
+`android/build.gradle.kts`:
+
+```kotlin
+allprojects {
+  repositories {
+    google()
+    mavenCentral()
+    flatDir { dirs("${rootProject.projectDir}/app/libs") }
+  }
+}
+```
+
+Add the native SDK to `android/app/build.gradle`:
+
+```gradle
+dependencies {
+  implementation files('libs/nosmai-release.aar')
+}
+```
+
+Kotlin DSL (`android/app/build.gradle.kts`):
+
+```kotlin
+dependencies {
+  implementation(files("libs/nosmai-release.aar"))
+}
+```
+
+The current native SDK supports ARM64 Android devices (`arm64-v8a`).
 
 Restrict the consuming app to the supported ABI in
 `android/app/build.gradle`:
@@ -275,7 +326,7 @@ await nosmai.cleanup();
 
 ## License
 
-This plugin and the bundled native SDKs are proprietary commercial software.
+This plugin and its associated native SDKs are proprietary commercial software.
 Use, modification, redistribution, reverse engineering, or sublicensing is not
 permitted without written authorization from Nosmai. A valid license agreement
 and platform license key are required. See [LICENSE](LICENSE).

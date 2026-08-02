@@ -67,8 +67,10 @@ android {
     }
 
     dependencies {
-        // Production SDK binary. Keep this filename stable for plugin consumers.
-        implementation(name: 'nosmai-release', ext: 'aar')
+        // The consuming application supplies the proprietary native SDK.
+        // compileOnly keeps the AAR out of the pub.dev package and prevents
+        // duplicate native classes when the app adds it at runtime.
+        compileOnly(name: 'nosmai-release', ext: 'aar')
 
         // Test dependencies
         testImplementation("org.jetbrains.kotlin:kotlin-test")
@@ -90,6 +92,6 @@ android {
 
 repositories {
     flatDir {
-        dirs 'libs'
+        dirs "${rootProject.projectDir}/app/libs"
     }
 }

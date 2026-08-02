@@ -13,8 +13,21 @@ without local `.nosmai` filter binaries.
 - A valid Nosmai license key for each platform
 - Camera and microphone permissions
 
-The iOS simulator can link the plugin but cannot run the native camera and
-effects implementation.
+The iOS simulator is not supported. Use a physical ARM64 iOS device.
+
+## Native SDK Setup
+
+iOS resolves `NosmaiCameraSDK 3.0.0` automatically through CocoaPods.
+
+For Android, download `nosmai-sdk-3.0.0.aar` and `SHA256SUMS` from the
+[Android SDK v3.0.0 release](https://github.com/nosmai/camera-sdk-android/releases/tag/v3.0.0),
+verify the checksum, rename the AAR to `nosmai-release.aar`, and place it at:
+
+```text
+android/app/libs/nosmai-release.aar
+```
+
+The example intentionally does not include proprietary native binaries.
 
 ## Run the Example
 
@@ -33,8 +46,8 @@ Only the key for the active platform is used.
 
 ## Production Builds
 
-The bundled Android native SDK currently supports `arm64-v8a`. Build the
-Android example for that target:
+The Android native SDK currently supports `arm64-v8a`. Build the Android
+example for that target after completing the native SDK setup above:
 
 ```bash
 flutter build apk --release --target-platform android-arm64 \
