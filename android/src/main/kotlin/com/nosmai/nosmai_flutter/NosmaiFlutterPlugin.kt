@@ -68,6 +68,7 @@ import com.nosmai.effect.internal.NosmaiFilter
 class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, PluginRegistry.RequestPermissionsResultListener {
     private lateinit var channel: MethodChannel
     private lateinit var context: Context
+    private lateinit var textures: TextureRegistry
     private var activity: Activity? = null
     private var activityBinding: ActivityPluginBinding? = null
     private var pendingLicenseKey: String? = null
@@ -348,6 +349,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             backgroundExecutor = Executors.newFixedThreadPool(3)
         }
         context = flutterPluginBinding.applicationContext
+        textures = flutterPluginBinding.textureRegistry
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, CHANNEL)
         channel.setMethodCallHandler(this)
         registerPipelineStateListener()
@@ -482,6 +484,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             "stopRecording" -> handleStopRecording(result)
             "isRecording" -> result.success(isRecording)
             "getCurrentRecordingDuration" -> result.success(getCurrentRecordingDurationSeconds())
+            "setReshape" -> handleSetReshape(call, result)
             "applySkinSmoothing" -> handleApplySkinSmoothing(call, result)
             "applySkinWhitening" -> handleApplySkinWhitening(call, result)
             "applyBrightnessFilter" -> handleApplyBrightness(call, result)
@@ -513,14 +516,6 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             "removeEyebrow" -> handleRemoveMakeup(NosmaiBeauty.MAKEUP_EYEBROW, result)
             "hasEyebrow" -> handleHasMakeup(NosmaiBeauty.MAKEUP_EYEBROW, result)
             "applyMakeupBlendLevel" -> handleApplyMakeupBlendLevel(call, result)
-            // Single morph API. Removed alongside this: the per-axis setters
-            // (setFaceSlimLevel/setEyeSizeLevel/setNoseSlimLevel) and the
-            // applyFaceSlimming/applyEyeEnlargement/applyNoseSize trio. Both
-            // families routed to NosmaiWrapper.sFaceReshapeFilter, which is only
-            // built by initializeBeautyFilters() — never called anywhere in the
-            // SDK — so they logged "not initialized" and returned. setReshape
-            // drives the real FaceMeshWarpFilter and covers all 10 types.
-            "setReshape" -> handleSetReshape(call, result)
             "removeAllMorphing" -> handleRemoveAllMorphing(result)
             "setEyeColor" -> handleSetEyeColor(call, result)
             "setEyeColorIntensity" -> handleSetEyeColorIntensity(call, result)
@@ -946,69 +941,6 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         } catch (_: Throwable) {}
     }
     
-
-    private fun handleCreateTexture(result: Result) {
-        try {
-            textureEntry = textures.createSurfaceTexture()
-            surfaceReboundOnce = false
-            isSurfaceReady = false
-            result.success(textureEntry!!.id().toInt())
-        } catch (t: Throwable) {
-            NosmaiLog.e(TAG, "createTexture error", t)
-            result.error("TEXTURE_ERROR", t.message, null)
-        }
-    }
-
-    private fun handleSetRenderSurface(call: MethodCall, result: Result) {
-        try {
-            val texId = call.argument<Number>("textureId")?.toInt()
-            val w = call.argument<Number>("width")?.toInt() ?: 720
-            val h = call.argument<Number>("height")?.toInt() ?: 1280
-            if (texId == null) {
-                result.error("ARG_ERROR", "textureId required", null)
-                return
-            }
-            val entry = textureEntry
-            if (entry == null) {
-                result.success(false)
-                return
-            }
-            val st = entry.surfaceTexture()
-            st.setDefaultBufferSize(w, h)
-            surface = Surface(st)
-            
-            if (isSdkInitialized) {
-                NosmaiSDK.setRenderSurface(surface!!, w, h)
-                try {
-                    if (!isSwitchingCamera && pendingMirrorForNextFrame == null) {
-                        NosmaiSDK.setMirrorX(isFrontCamera)
-                    } else {
-                        pendingMirrorForNextFrame = isFrontCamera
-                    }
-                } catch (_: Throwable) {}
-                isSurfaceReady = true
-                if (pendingStartProcessing && !isProcessingActive) {
-                    try {
-                        previewView?.let {
-                            NosmaiSDK.startProcessing(it)
-                            isProcessingActive = true
-                            ensureCameraPermissionThenStart()
-                        }
-                    } catch (e: Throwable) { NosmaiLog.e(TAG, "deferred startProcessing error", e) }
-                    pendingStartProcessing = false
-                }
-                result.success(true)
-            } else {
-                pendingSurfaceWidth = w
-                pendingSurfaceHeight = h
-                isSurfaceReady = true
-                result.success(true)
-            }
-        } catch (t: Throwable) {
-            NosmaiLog.e(TAG, "setRenderSurface error", t)
-            result.success(false)
-        }
-    }
 
     // --- Camera / Processing ---
     private var isFrontCamera: Boolean = true
@@ -1693,6 +1625,30 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         return false
     }
 
+private fun handleSetReshape(call: MethodCall, result: Result) {
+        if (!requireSdkReady(result)) return
+        val type = call.argument<Number>("type")?.toInt() ?: run {
+            result.error("FILTER_ERROR", "setReshape requires 'type'", null); return
+        }
+        val value = call.argument<Number>("value")?.toFloat() ?: 0f
+        executeBeautyFilter("Reshape($type)", {
+            NosmaiBeauty.setReshape(type, value)
+        }, result)
+    }
+
+private fun parseDebugFilterType(type: String?): NosmaiFilterInfo.Type? {
+        val normalized = type?.trim()?.lowercase()?.replace('-', '_') ?: return null
+        return when (normalized) {
+            "", "all" -> null
+            "filter" -> NosmaiFilterInfo.Type.FILTER
+            "effect" -> NosmaiFilterInfo.Type.EFFECT
+            "background", "bg" -> NosmaiFilterInfo.Type.BACKGROUND
+            "beauty_effect", "beautyeffect", "beauty" -> NosmaiFilterInfo.Type.BEAUTY_EFFECT
+            "unknown" -> NosmaiFilterInfo.Type.UNKNOWN
+            else -> NosmaiFilterInfo.Type.UNKNOWN
+        }
+    }
+
     private fun handleApplySkinSmoothing(call: MethodCall, result: Result) {
         NosmaiLog.d("[FilterTest]", "Apply Smoothing")
         if (!isSdkInitialized) {
@@ -1700,12 +1656,12 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             return
         }
         // Was `(level / 10.0)`, which assumed a 0..10 input scale. Every caller
-        // (this app's beauty sheet and the reference client) sends the documented
-        // 0..1 unit range, so a full-strength 1.0 slider reached the engine as
-        // 0.1 — a 10x under-application that reads as "the smoothing slider does
-        // nothing". normalizedUnit() is the shared convention used by every other
-        // beauty handler: pass 0..1 through untouched, and still accept a legacy
-        // 0..100 value by dividing by 100 only when raw > 1.
+        // sends the documented 0..1 unit range, so a full-strength 1.0 slider
+        // reached the engine as 0.1 — a 10x under-application that reads as
+        // "the smoothing slider does nothing". normalizedUnit() is the shared
+        // convention used by every other beauty handler: pass 0..1 through
+        // untouched, and still accept a legacy 0..100 value by dividing by 100
+        // only when raw > 1.
         val level = normalizedUnit(call.argument<Number>("level"), 0.0)
         executeBeautyFilter("SkinSmoothing", {
             NosmaiBeauty.applySkinSmoothing(level)
@@ -1719,50 +1675,14 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 return
             }
             
-            // Same 0..10 vs 0..1 scale bug as skin smoothing above — callers send
-            // 0..1, so /10.0 made whitening 10x too weak to see.
-            val level = normalizedUnit(call.argument<Number>("level"), 0.0)
-            NosmaiBeauty.applySkinWhitening(level)
+            val level = call.argument<Number>("level")?.toDouble() ?: 0.0
+            val normalized = (level / 10.0).coerceIn(0.0, 1.0)
+            NosmaiBeauty.applySkinWhitening(normalized.toFloat())
             result.success(null)
         } catch (t: Throwable) { 
             NosmaiLog.e(TAG, "SkinWhitening error: ${t.message}", t)
             result.error("FILTER_ERROR", t.message, null) 
         }
-    }
-
-    private fun handleApplyFaceSlimming(call: MethodCall, result: Result) {
-        try {
-            if (!isSdkInitialized) {
-                result.error("FILTER_ERROR", "SDK not initialized.", null)
-                return
-            }
-            
-            val level = call.argument<Number>("level")?.toDouble() ?: 0.0
-            val normalized = (level / 10.0).coerceIn(0.0, 1.0)
-            NosmaiBeauty.applyFaceSlimming(normalized.toFloat())
-            result.success(null)
-        } catch (t: Throwable) { 
-            NosmaiLog.e(TAG, "FaceSlimming error: ${t.message}", t)
-            result.error("FILTER_ERROR", t.message, null) 
-        }
-    }
-
-    private fun handleApplyEyeEnlargement(call: MethodCall, result: Result) {
-        try {
-            val level = call.argument<Number>("level")?.toDouble() ?: 0.0
-            val normalized = (level / 10.0).coerceIn(0.0, 1.0)
-            NosmaiBeauty.applyEyeEnlargement(normalized.toFloat())
-            result.success(null)
-        } catch (t: Throwable) { result.error("FILTER_ERROR", t.message, null) }
-    }
-
-    private fun handleApplyNoseSize(call: MethodCall, result: Result) {
-        try {
-            val level = call.argument<Number>("level")?.toDouble() ?: 0.0
-            val normalized = (level / 100.0).coerceIn(0.0, 1.0)
-            NosmaiBeauty.applyNoseSize(normalized.toFloat())
-            result.success(null)
-        } catch (t: Throwable) { result.error("FILTER_ERROR", t.message, null) }
     }
 
     private fun handleApplyBrightness(call: MethodCall, result: Result) {
@@ -1813,13 +1733,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
     private fun handleApplySharpening(call: MethodCall, result: Result) {
         if (!requireSdkReady(result)) return
-        // Dart sends {"level": …} for applySharpening (method_channel.dart:792) — the
-        // same key iOS reads. Reading "intensity" here meant the argument was NEVER
-        // present, so every call silently collapsed to the 0.5 default and the
-        // "Keep texture" slider had no effect on Android. "intensity" is kept as a
-        // fallback so any out-of-tree caller using the old key still works.
-        val level = call.argument<Number>("level") ?: call.argument<Number>("intensity")
-        val intensity = normalizedUnit(level, 0.5)
+        val intensity = normalizedUnit(call.argument<Number>("intensity"), 0.5)
         executeBeautyFilter("Sharpening", {
             NosmaiBeauty.applySharpen(intensity)
         }, result)
@@ -2026,23 +1940,6 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 name.contains("blush") -> NosmaiBeauty.removeMakeup(NosmaiBeauty.MAKEUP_BLUSHER)
                 else -> NosmaiBeauty.clearAllBeautyFilters()
             }
-        }, result)
-    }
-    /**
-     * Unified face reshape. [type] is one of the native RESHAPE_* constants
-     * (0..9, see NosmaiReshapeType on the Dart side) and [value] is SIGNED
-     * (0 = neutral); the native side clamps per type. This replaces the old
-     * narrow single-axis morph calls (face slim / eye / nose), which are just
-     * types 1 / 2 / 3 here.
-     */
-    private fun handleSetReshape(call: MethodCall, result: Result) {
-        if (!requireSdkReady(result)) return
-        val type = call.argument<Number>("type")?.toInt() ?: run {
-            result.error("FILTER_ERROR", "setReshape requires 'type'", null); return
-        }
-        val value = call.argument<Number>("value")?.toFloat() ?: 0f
-        executeBeautyFilter("Reshape($type)", {
-            NosmaiBeauty.setReshape(type, value)
         }, result)
     }
 
@@ -2466,29 +2363,6 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             result.success(getNosmaiFilters())
         } catch (t: Throwable) {
             result.error("GET_FILTERS_ERROR", t.message, null)
-        }
-    }
-
-    private fun handleClearRenderSurface(result: Result) {
-        try {
-            try { NosmaiSDK.clearRenderSurface() } catch (_: Throwable) {}
-            
-            surface?.release()
-            surface = null
-            oesReadySurfaceTexture = null
-            oesReadyView = null
-            
-            surfaceReboundOnce = false
-            isSurfaceReady = false
-            pendingStartProcessing = false
-            cleanupInProgress = true
-            lastCleanupAtMs = System.currentTimeMillis()
-            Handler(Looper.getMainLooper()).postDelayed({ cleanupInProgress = false }, 700)
-            
-            result.success(true)
-        } catch (t: Throwable) {
-            NosmaiLog.e(TAG, "clearRenderSurface error", t)
-            result.success(false)
         }
     }
 
@@ -3271,60 +3145,27 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             // PRIMARY: list the asset directories directly.
             //
             // Discovery used to depend solely on flutter_assets/AssetManifest.json,
-            // but Flutter 3.x ships only AssetManifest.BIN (a binary/standard-message
-            // blob) — the .json is no longer emitted. readAssetText() therefore
-            // returned null and this function early-returned an EMPTY list, so the
-            // Filters/Effects buttons (gated on localFilters/localEffects being
-            // non-empty in video_recording_view.dart) never rendered at all.
-            //
-            // AssetManager.list() reads the APK's real asset table, so it is
-            // independent of whichever manifest format the current Flutter
-            // version emits. Assets are still bundled correctly; only the
-            // discovery mechanism was broken.
+            // but Flutter 3.x ships only AssetManifest.BIN — the .json is no longer
+            // emitted. readAssetText() therefore returned null and this function
+            // early-returned an EMPTY list, so the Filters/Effects buttons never
+            // rendered. AssetManager.list() reads the APK's real asset table, so it
+            // is independent of whichever manifest format Flutter emits.
             try {
                 context.assets.list("flutter_assets/${NOSMAI_FILTERS_PREFIX.trimEnd('/')}")
-                    ?.forEach { entry ->
-                        if (entry.isNotBlank()) filterFolders.add(entry)                    }
-            } catch (e: Exception) {
-                Log.w(TAG, "Asset listing for nosmai_filters failed: ${e.message}")
-            }
+                    ?.forEach { entry -> if (entry.isNotBlank()) filterFolders.add(entry) }
+            } catch (_: Throwable) {}
 
-            try {
-                context.assets.list("flutter_assets/${FILTERS_PREFIX.trimEnd('/')}")
-                    ?.forEach { entry ->
-                        if (entry.endsWith(".nosmai")) {
-                            flatFilters.add(entry.removeSuffix(".nosmai"))
-                        }
+            for (assetPath in flutterAssetPaths) {
+                if (assetPath.startsWith(NOSMAI_FILTERS_PREFIX)) {
+                    val relativePath = assetPath.removePrefix(NOSMAI_FILTERS_PREFIX)
+                    val parts = relativePath.split("/")
+                    if (parts.size >= 2) {
+                        filterFolders.add(parts[0])
                     }
-            } catch (e: Exception) {
-                Log.w(TAG, "Asset listing for filters failed: ${e.message}")
-            }
-
-            // SECONDARY: merge in the JSON manifest when present (older Flutter
-            // versions, and any assets registered outside the two directories).
-            val manifestJson = readAssetText(ASSET_MANIFEST_PATH)
-            if (manifestJson != null) {
-                try {
-                    val manifest = JSONObject(manifestJson)
-                    val keys = manifest.keys()
-                    while (keys.hasNext()) {
-                        val assetPath = keys.next()
-                        if (assetPath.startsWith(NOSMAI_FILTERS_PREFIX)) {
-                            val relativePath = assetPath.removePrefix(NOSMAI_FILTERS_PREFIX)
-                            val parts = relativePath.split("/")
-                            if (parts.size >= 2) {
-                                filterFolders.add(parts[0])
-                            }
-                        } else if (assetPath.startsWith(FILTERS_PREFIX) && assetPath.endsWith(".nosmai")) {
-                            flatFilters.add(File(assetPath).nameWithoutExtension)
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "AssetManifest.json parse failed: ${e.message}")
+                } else if (assetPath.startsWith(FILTERS_PREFIX) && assetPath.endsWith(".nosmai")) {
+                    flatFilters.add(File(assetPath).nameWithoutExtension)
                 }
             }
-
-            Log.i(TAG, "Filter discovery: ${filterFolders.size} folder(s), ${flatFilters.size} flat file(s)")
 
             for (filterName in filterFolders.sorted()) {
                 val filterInfo = loadNosmaiFilter(filterName) ?: continue
