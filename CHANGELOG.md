@@ -1,3 +1,33 @@
+## 3.1.0
+
+### Added
+- Unified face reshape API: `setReshape(type, value)` with `NosmaiReshapeType`
+  (0..9 — lip, faceSlim, eye, nose, chin, brow, browThickness, jaw, mouthWidth,
+  forehead). Ids and semantics match Android and iOS natively. Values are
+  SIGNED — negative is the opposite direction (jaw wider, brow lower, mouth
+  narrower) — and are deliberately not clamped to 0..1.
+  Supersedes the narrow per-feature morph setters, which covered only a subset.
+- iOS live-frame streaming tap, enabling the Nosmai→Agora bridge to publish
+  filtered frames.
+- `resetHSBFilter()`.
+
+### Fixed
+- Android: local filter discovery on Flutter 3.x. Flutter now ships only
+  `AssetManifest.BIN` (the `.json` is no longer emitted), so manifest-based
+  scanning returned nothing and bundled filters never appeared. Discovery now
+  reads the APK asset table directly via `AssetManager.list()`.
+- Android: beauty parameters were applied 10x under-scaled.
+- iOS: main-thread deadlock when applying a filter. `applyEffect`'s completion
+  is delivered on the main queue, so a `DISPATCH_TIME_FOREVER` wait blocked the
+  only thread that could signal it. Replaced with a non-blocking in-flight
+  guard.
+- Teeth whitening scale now matches the documented 0..1 contract on both
+  platforms.
+- Makeup parity between Android and iOS.
+
+### Changed
+- Deprecated per-feature morph setters removed in favour of `setReshape`.
+
 ## 3.0.6
 - Fixed iOS preview retention and stale-view camera cleanup.
 - Fixed iOS cloud filter type and pagination parity.
