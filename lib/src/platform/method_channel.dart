@@ -103,9 +103,35 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   @visibleForTesting
   final methodChannel = const MethodChannel('nosmai_camera_sdk');
 
+  List<String>? _cachedAssetPaths;
+  Future<List<String>>? _assetPathsLoad;
+
   /// Constructor that sets up method call handler for callbacks
   MethodChannelNosmaiFlutter() {
     methodChannel.setMethodCallHandler(_handleMethodCall);
+  }
+
+  Future<List<String>> _loadFlutterAssetPaths() {
+    final cached = _cachedAssetPaths;
+    if (cached != null) return Future.value(cached);
+
+    final pending = _assetPathsLoad;
+    if (pending != null) return pending;
+
+    final load = AssetManifest.loadFromAssetBundle(rootBundle).then((manifest) {
+      final paths = List<String>.unmodifiable(manifest.listAssets());
+      _cachedAssetPaths = paths;
+      return paths;
+    }).catchError((Object error) {
+      throw PlatformException(
+        code: 'ASSET_MANIFEST_ERROR',
+        message: 'Unable to read the Flutter asset manifest.',
+      );
+    }).whenComplete(() {
+      _assetPathsLoad = null;
+    });
+    _assetPathsLoad = load;
+    return load;
   }
 
   /// Handle method calls from native platform (callbacks)
@@ -483,9 +509,13 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   @override
   Future<List<dynamic>> getLocalFilters({bool forceRefresh = false}) async {
     try {
+      final assetPaths = await _loadFlutterAssetPaths();
       final result = await methodChannel.invokeMethod<List<dynamic>>(
         'getLocalFilters',
-        {'forceRefresh': forceRefresh},
+        {
+          'forceRefresh': forceRefresh,
+          'assetPaths': assetPaths,
+        },
       );
       return result ?? [];
     } catch (_) {
@@ -497,9 +527,13 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   Future<Map<String, List<dynamic>>> getAllLocalFilters(
       {bool forceRefresh = false}) async {
     try {
+      final assetPaths = await _loadFlutterAssetPaths();
       final result = await methodChannel.invokeMethod<Map<dynamic, dynamic>>(
         'getAllLocalFilters',
-        {'forceRefresh': forceRefresh},
+        {
+          'forceRefresh': forceRefresh,
+          'assetPaths': assetPaths,
+        },
       );
       if (result == null) return {};
       return result.map(
@@ -516,9 +550,13 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   @override
   Future<List<dynamic>> getDebugFilters({NosmaiLocalFilterType? type}) async {
     try {
+      final assetPaths = await _loadFlutterAssetPaths();
       final result = await methodChannel.invokeMethod<List<dynamic>>(
         'getDebugFilters',
-        {'filterType': type?.value},
+        {
+          'filterType': type?.value,
+          'assetPaths': assetPaths,
+        },
       );
       return result ?? [];
     } catch (_) {
@@ -529,8 +567,11 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   @override
   Future<List<dynamic>> getLocalEffects() async {
     try {
-      final result =
-          await methodChannel.invokeMethod<List<dynamic>>('getLocalEffects');
+      final assetPaths = await _loadFlutterAssetPaths();
+      final result = await methodChannel.invokeMethod<List<dynamic>>(
+        'getLocalEffects',
+        {'assetPaths': assetPaths},
+      );
       return result ?? [];
     } catch (_) {
       rethrow;
@@ -540,8 +581,11 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   @override
   Future<List<dynamic>> getLocalBackgrounds() async {
     try {
-      final result = await methodChannel
-          .invokeMethod<List<dynamic>>('getLocalBackgrounds');
+      final assetPaths = await _loadFlutterAssetPaths();
+      final result = await methodChannel.invokeMethod<List<dynamic>>(
+        'getLocalBackgrounds',
+        {'assetPaths': assetPaths},
+      );
       return result ?? [];
     } catch (_) {
       rethrow;
@@ -551,8 +595,11 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   @override
   Future<List<dynamic>> getLocalBeautyEffects() async {
     try {
-      final result = await methodChannel
-          .invokeMethod<List<dynamic>>('getLocalBeautyEffects');
+      final assetPaths = await _loadFlutterAssetPaths();
+      final result = await methodChannel.invokeMethod<List<dynamic>>(
+        'getLocalBeautyEffects',
+        {'assetPaths': assetPaths},
+      );
       return result ?? [];
     } catch (_) {
       rethrow;
@@ -573,8 +620,11 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   @override
   Future<List<dynamic>> validateLocalFilters() async {
     try {
-      final result = await methodChannel
-          .invokeMethod<List<dynamic>>('validateLocalFilters');
+      final assetPaths = await _loadFlutterAssetPaths();
+      final result = await methodChannel.invokeMethod<List<dynamic>>(
+        'validateLocalFilters',
+        {'assetPaths': assetPaths},
+      );
       return result ?? [];
     } catch (_) {
       rethrow;

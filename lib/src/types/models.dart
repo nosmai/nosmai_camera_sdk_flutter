@@ -52,6 +52,14 @@ String _normalizeFilterType(dynamic value) {
 /// Filter information for both local and cloud filters
 class NosmaiFilter {
   final String id;
+
+  /// Download/cache identifier used by the cloud-filter APIs.
+  ///
+  /// Older native bridges returned the catalog record UUID as [id] and the
+  /// downloadable package identifier separately as `filterId`. Keep both so
+  /// callers can safely use [cloudIdentifier] without losing the record ID.
+  final String? filterId;
+  final String? backendId;
   final String name;
   final String description;
   final String displayName;
@@ -78,6 +86,8 @@ class NosmaiFilter {
 
   const NosmaiFilter({
     required this.id,
+    this.filterId,
+    this.backendId,
     required this.name,
     required this.description,
     required this.displayName,
@@ -101,6 +111,10 @@ class NosmaiFilter {
 
   /// Check if this is a cloud filter
   bool get isCloudFilter => type == 'cloud';
+
+  /// Identifier accepted by download/remove cloud-filter APIs.
+  String get cloudIdentifier =>
+      filterId != null && filterId!.isNotEmpty ? filterId! : id;
 
   /// Check if this is a local filter
   bool get isLocalFilter => type == 'local';
@@ -213,11 +227,15 @@ class NosmaiFilter {
       }
     }
 
+    final filterId = _stringOrNull(map['filterId']);
+    final backendId = _stringOrNull(map['backendId'] ?? map['id']);
+
     return NosmaiFilter(
-      id: map['id']?.toString() ??
-          map['filterId']?.toString() ??
-          map['name']?.toString() ??
-          '',
+      // Public `id` remains directly usable with downloadCloudFilter, which
+      // has always documented this object as its source of identifiers.
+      id: filterId ?? backendId ?? map['name']?.toString() ?? '',
+      filterId: filterId,
+      backendId: backendId,
       name: map['name']?.toString() ?? '',
       description: map['description']?.toString() ?? '',
       displayName:
@@ -246,6 +264,8 @@ class NosmaiFilter {
   Map<String, dynamic> toMap() {
     return {
       'id': id,
+      'filterId': filterId,
+      'backendId': backendId,
       'name': name,
       'description': description,
       'displayName': displayName,

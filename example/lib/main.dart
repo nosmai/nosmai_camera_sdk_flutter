@@ -1,5 +1,3 @@
-// ignore_for_file: avoid_print
-
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
@@ -266,13 +264,22 @@ class _HomePageState extends State<HomePage> {
       await Permission.microphone.request();
 
       if (!NosmaiFlutter.instance.isInitialized) {
-        // Platform-specific Nosmai license keys.
-        const androidKey =
-            'NOSMAI-941603cfbc98844ebfa3d970778dd92e6e2df8879aacc0be';
-        const iosKey =
-            'NOSMAI-0b00d2cd8ea9d6f147ac71a48b99920c8d5e09f89896b227111';
-        final initialized = await NosmaiFlutter.initialize(
-            Platform.isIOS ? iosKey : androidKey);
+        const androidKey = 'NOSMAI_ANDROID_LICENSE_KEY';
+        const iosKey = 'NOSMAI_IOS_LICENSE_KEY';
+        final licenseKey = Platform.isIOS ? iosKey : androidKey;
+        if (licenseKey.isEmpty) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Nosmai license key is missing.',
+                ),
+              ),
+            );
+          }
+          return;
+        }
+        final initialized = await NosmaiFlutter.initialize(licenseKey);
         if (!initialized) {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(

@@ -9,6 +9,12 @@
 #include <math.h>
 #include <stdatomic.h>
 
+#if DEBUG
+#define NOSMAI_PLUGIN_LOG(...) NSLog(__VA_ARGS__)
+#else
+#define NOSMAI_PLUGIN_LOG(...) do { } while (0)
+#endif
+
 // NosmaiExternalProcessor interface
 @interface NosmaiExternalProcessor : NSObject
 @property (nonatomic, assign) BOOL isInitialized;
@@ -29,6 +35,7 @@
 @property(nonatomic, strong) dispatch_semaphore_t cameraStateSemaphore;
 @property(nonatomic, strong) dispatch_queue_t cacheQueue;
 @property(nonatomic, strong) dispatch_semaphore_t filterOperationSemaphore;
+@property(nonatomic, strong) NSMutableDictionary<NSString *, NSMutableArray *> *pendingCloudDownloadResults;
 // Non-blocking in-flight guard for the ASYNC apply paths. Replaces a
 // DISPATCH_TIME_FOREVER semaphore wait that self-deadlocked the main thread
 // (applyEffect's completion is delivered on the main queue, so the thread that
@@ -578,10 +585,10 @@
   @try {
     // Only stop camera capture - SDK processing stays active
     [[NosmaiCore shared].camera stopCapture];
-    NSLog(@"⏸️ Camera paused successfully");
+    NOSMAI_PLUGIN_LOG(@"⏸️ Camera paused successfully");
     result(@YES);
   } @catch (NSException *exception) {
-    NSLog(@"❌ pauseCamera error: %@", exception.reason);
+    NOSMAI_PLUGIN_LOG(@"❌ pauseCamera error: %@", exception.reason);
     result([FlutterError errorWithCode:@"PAUSE_ERROR"
                                message:exception.reason
                                details:exception.userInfo]);
@@ -599,10 +606,10 @@
   @try {
     // Only restart camera capture - SDK processing already active
     [[NosmaiCore shared].camera startCapture];
-    NSLog(@"▶️ Camera resumed successfully");
+    NOSMAI_PLUGIN_LOG(@"▶️ Camera resumed successfully");
     result(@YES);
   } @catch (NSException *exception) {
-    NSLog(@"❌ resumeCamera error: %@", exception.reason);
+    NOSMAI_PLUGIN_LOG(@"❌ resumeCamera error: %@", exception.reason);
     result([FlutterError errorWithCode:@"RESUME_ERROR"
                                message:exception.reason
                                details:exception.userInfo]);
@@ -2185,6 +2192,12 @@
 - (NSDictionary *)activeInfoForSelector:(NSString *)selectorName
                            fallbackPath:(NSString *)path
                              filterType:(NSString *)filterType {
+  // Flutter assets are discovered by this bridge and may not be present in the
+  // framework's native catalog. Prefer their manifest metadata so a
+  // beauty_effect is not downgraded to the SDK's minimal "effect" fallback.
+  NSDictionary *localInfo = [self localFilterInfoForPath:path];
+  if (localInfo) return localInfo;
+
   id effects = [NosmaiSDK sharedInstance];
   SEL selector = NSSelectorFromString(selectorName);
   if ([effects respondsToSelector:selector]) {
@@ -2192,8 +2205,6 @@
     NSDictionary *map = [self dictionaryFromBridgeObject:function(effects, selector)];
     if (map) return map;
   }
-  NSDictionary *localInfo = [self localFilterInfoForPath:path];
-  if (localInfo) return localInfo;
   return [self minimalFilterInfoForPath:path filterType:filterType];
 }
 
@@ -2238,6 +2249,8 @@
   NSString *activeEffectPath = [map[@"activeEffectPath"] isKindOfClass:[NSString class]]
       ? map[@"activeEffectPath"]
       : nil;
+  NSString *activeEffectFallbackType =
+      [self normalizeLocalFilterTypeForFlutter:map[@"activeEffectType"]];
 
   if (!map[@"activeBackgroundPath"] || [map[@"activeBackgroundPath"] isKindOfClass:[NSNull class]]) {
     map[@"activeBackgroundPath"] = map[@"activeBackgroundPackagePath"] ?: [NSNull null];
@@ -2256,10 +2269,11 @@
   map[@"activeEffectInfo"] =
       [self activeInfoForSelector:@"activeEffectInfo"
                      fallbackPath:activeEffectPath
-                       filterType:@"effect"] ?: [NSNull null];
-  if (!map[@"hasBuiltInBeauty"] || [map[@"hasBuiltInBeauty"] isKindOfClass:[NSNull class]]) {
-    map[@"hasBuiltInBeauty"] = map[@"hasBeautyEffect"] ?: @NO;
-  }
+                       filterType:activeEffectFallbackType] ?: [NSNull null];
+  // Native pipeline dictionaries predate this field. Query the authoritative
+  // SDK state on every snapshot instead of treating a missing value as false.
+  BOOL hasActiveBuiltInFilters = [[NosmaiSDK sharedInstance] hasActiveBuiltInFilters];
+  map[@"hasBuiltInBeauty"] = @(hasActiveBuiltInFilters);
   NSDictionary *activeEffectInfo = [map[@"activeEffectInfo"] isKindOfClass:[NSDictionary class]]
       ? map[@"activeEffectInfo"]
       : nil;
@@ -2329,9 +2343,11 @@
 
   @try {
     NosmaiPipelineState *state = [[NosmaiCore shared].effects currentPipelineState];
-    result([self activeInfoForSelector:@"activeEffectInfo"
-                          fallbackPath:state.activeEffectPath
-                            filterType:@"effect"]);
+    NSDictionary *pipelineState = [self pipelineStateMapForFlutter:state];
+    id activeEffectInfo = pipelineState[@"activeEffectInfo"];
+    result([activeEffectInfo isKindOfClass:[NSDictionary class]]
+               ? activeEffectInfo
+               : nil);
   } @catch (NSException *exception) {
     result([FlutterError errorWithCode:@"ACTIVE_EFFECT_ERROR"
                                message:exception.reason
@@ -2380,6 +2396,20 @@
   }
 }
 
+- (void)completeCloudDownloadForFilterId:(NSString *)filterId value:(id)value {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    NSArray *callbacks = nil;
+    @synchronized (self) {
+      callbacks = [self.pendingCloudDownloadResults[filterId] copy];
+      [self.pendingCloudDownloadResults removeObjectForKey:filterId];
+    }
+    for (id callbackObject in callbacks) {
+      FlutterResult callback = (FlutterResult)callbackObject;
+      callback(value);
+    }
+  });
+}
+
 - (void)handleDownloadCloudFilter:(FlutterMethodCall*)call result:(FlutterResult)result {
   if (!self.isInitialized) {
     result([FlutterError errorWithCode:@"NOT_INITIALIZED"
@@ -2419,22 +2449,47 @@
     });
     return;
   }
-  
+
+  @synchronized (self) {
+    if (!self.pendingCloudDownloadResults) {
+      self.pendingCloudDownloadResults = [NSMutableDictionary dictionary];
+    }
+    NSMutableArray *callbacks = self.pendingCloudDownloadResults[filterId];
+    if (!callbacks) {
+      callbacks = [NSMutableArray array];
+      self.pendingCloudDownloadResults[filterId] = callbacks;
+    }
+    [callbacks addObject:[result copy]];
+    if (callbacks.count > 1) {
+      return;
+    }
+  }
+
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(60 * NSEC_PER_SEC)),
+                 dispatch_get_main_queue(), ^{
+    FlutterError *timeout = [FlutterError errorWithCode:@"DOWNLOAD_TIMEOUT"
+                                                 message:@"Cloud filter download timed out"
+                                                 details:nil];
+    [self completeCloudDownloadForFilterId:filterId value:timeout];
+  });
   
   [[NosmaiSDK sharedInstance] downloadCloudFilter:filterId
                                           progress:^(float progress) {
-    [self.channel invokeMethod:@"onDownloadProgress" arguments:@{
-      @"filterId": filterId,
-      @"progress": @(progress)
-    }];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [self.channel invokeMethod:@"onDownloadProgress" arguments:@{
+        @"filterId": filterId,
+        @"progress": @(progress)
+      }];
+    });
   }
                                         completion:^(BOOL success, NSString *localPath, NSError *error) {
+    id response = nil;
     if (success && localPath && localPath.length > 0) {
-      result(@{
+      response = @{
         @"success": @YES,
         @"localPath": localPath,
         @"path": localPath
-      });
+      };
     } else {
       NSString *errorMessage;
       NSString *errorCode;
@@ -2454,10 +2509,11 @@
         errorDetails = [NSString stringWithFormat:@"Filter ID: %@", filterId];
       }
       
-      result([FlutterError errorWithCode:errorCode
-                                 message:errorMessage
-                                 details:errorDetails]);
+      response = [FlutterError errorWithCode:errorCode
+                                     message:errorMessage
+                                     details:errorDetails];
     }
+    [self completeCloudDownloadForFilterId:filterId value:response];
   }];
 }
 
@@ -3184,7 +3240,7 @@
     }
 
     if (!nosmaiPath || ![[NSFileManager defaultManager] fileExistsAtPath:nosmaiPath]) {
-      NSLog(@"Warning: No .nosmai file found for filter '%@' in folder or assets", filterName);
+      NOSMAI_PLUGIN_LOG(@"Warning: No .nosmai file found for filter '%@' in folder or assets", filterName);
       continue;
     }
 
@@ -3207,7 +3263,7 @@
         filterInfo[@"minSDKVersion"] = manifest[@"minSDKVersion"] ?: @"1.0.0";
         filterInfo[@"created"] = manifest[@"created"] ?: @"";
       } else {
-        NSLog(@"Warning: Failed to parse manifest.json for filter '%@': %@", filterName, jsonError.localizedDescription);
+        NOSMAI_PLUGIN_LOG(@"Warning: Failed to parse manifest.json for filter '%@': %@", filterName, jsonError.localizedDescription);
         filterInfo[@"id"] = filterName;
         filterInfo[@"name"] = filterName;
         filterInfo[@"displayName"] = [self createDisplayNameFromFilterName:filterName];
@@ -3220,7 +3276,7 @@
         filterInfo[@"created"] = @"";
       }
     } else {
-      NSLog(@"Warning: Missing manifest.json for filter '%@', using defaults", filterName);
+      NOSMAI_PLUGIN_LOG(@"Warning: Missing manifest.json for filter '%@', using defaults", filterName);
       filterInfo[@"id"] = filterName;
       filterInfo[@"name"] = filterName;
       filterInfo[@"displayName"] = [self createDisplayNameFromFilterName:filterName];
@@ -3276,7 +3332,7 @@
           [self.filterCache setObject:[filterInfo copy] forKey:cacheKey cost:imageData.length];
         }
       } else {
-        NSLog(@"Warning: No preview image available for filter '%@'", filterName);
+        NOSMAI_PLUGIN_LOG(@"Warning: No preview image available for filter '%@'", filterName);
         filterInfo[@"hasPreview"] = @NO;
         [self.filterCache setObject:[filterInfo copy] forKey:cacheKey cost:1024];
       }
@@ -3295,8 +3351,18 @@
 
 - (NSDictionary *)mapFrameworkKeysToPluginKeys:(NSDictionary *)frameworkFilter {
   NSMutableDictionary *pluginFilter = [NSMutableDictionary dictionary];
-  
-  pluginFilter[@"id"] = frameworkFilter[@"id"] ?: frameworkFilter[@"name"] ?: @"";
+
+  NSString *backendId = [frameworkFilter[@"id"] isKindOfClass:[NSString class]]
+      ? frameworkFilter[@"id"]
+      : nil;
+  NSString *filterId = [frameworkFilter[@"filterId"] isKindOfClass:[NSString class]]
+      ? frameworkFilter[@"filterId"]
+      : nil;
+  // The public id must be accepted by download/remove APIs. Preserve the
+  // catalog UUID separately for clients that need backend record identity.
+  pluginFilter[@"id"] = filterId ?: backendId ?: frameworkFilter[@"name"] ?: @"";
+  if (filterId.length > 0) pluginFilter[@"filterId"] = filterId;
+  if (backendId.length > 0) pluginFilter[@"backendId"] = backendId;
   pluginFilter[@"name"] = frameworkFilter[@"name"] ?: @"";
   pluginFilter[@"description"] = frameworkFilter[@"description"] ?: @"";
   pluginFilter[@"displayName"] = frameworkFilter[@"displayName"] ?: frameworkFilter[@"name"] ?: @"";
@@ -4438,7 +4504,7 @@ static dispatch_once_t _flipCIContextOnceToken;
             kCIContextUseSoftwareRenderer: @NO,  // Use GPU
             kCIContextPriorityRequestLow: @NO    // High priority
         }];
-        NSLog(@"✅ Created shared CIContext for manual flip (GPU-accelerated)");
+        NOSMAI_PLUGIN_LOG(@"✅ Created shared CIContext for manual flip (GPU-accelerated)");
     });
     return _sharedFlipCIContext;
 }
@@ -4451,7 +4517,7 @@ static dispatch_once_t _flipCIContextOnceToken;
     @autoreleasepool {
         CIImage *ciImage = [CIImage imageWithCVPixelBuffer:pixelBuffer];
         if (!ciImage) {
-            NSLog(@"⚠️ Failed to create CIImage from pixelBuffer");
+            NOSMAI_PLUGIN_LOG(@"⚠️ Failed to create CIImage from pixelBuffer");
             return NULL;
         }
 
@@ -4472,7 +4538,7 @@ static dispatch_once_t _flipCIContextOnceToken;
         );
 
         if (status != kCVReturnSuccess || !flippedBuffer) {
-            NSLog(@"⚠️ Failed to create flipped CVPixelBuffer: %d", (int)status);
+            NOSMAI_PLUGIN_LOG(@"⚠️ Failed to create flipped CVPixelBuffer: %d", (int)status);
             return NULL;
         }
 
@@ -4503,7 +4569,7 @@ static dispatch_once_t _flipCIContextOnceToken;
         [sdk setProcessingMode:NosmaiProcessingModeOffscreen];
         [sdk setLiveFrameOutputEnabled:YES];
         isOffscreenInitialized = YES;
-        NSLog(@"✅ Nosmai offscreen mode initialized");
+        NOSMAI_PLUGIN_LOG(@"✅ Nosmai offscreen mode initialized");
     }
 
     // Lazy init external processor
@@ -4615,7 +4681,7 @@ static dispatch_once_t _flipCIContextOnceToken;
 #pragma mark - Reset External Frame Mode
 
 + (void)resetExternalFrameMode {
-    NSLog(@"🔄 Resetting external frame mode...");
+    NOSMAI_PLUGIN_LOG(@"🔄 Resetting external frame mode...");
 
     // Reset offscreen initialization flag
     isOffscreenInitialized = NO;
@@ -4638,10 +4704,10 @@ static dispatch_once_t _flipCIContextOnceToken;
         [sdk setProcessingMode:NosmaiProcessingModeLive];
         [sdk setLiveFrameOutputEnabled:NO];
         [sdk setCVPixelBufferCallback:nil];
-        NSLog(@"✅ SDK reset to live camera mode");
+        NOSMAI_PLUGIN_LOG(@"✅ SDK reset to live camera mode");
     }
 
-    NSLog(@"✅ External frame mode reset complete");
+    NOSMAI_PLUGIN_LOG(@"✅ External frame mode reset complete");
 }
 
 #pragma mark - Live stream frame output (Nosmai-owns-camera push model)

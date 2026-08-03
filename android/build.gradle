@@ -45,6 +45,19 @@ android {
         test.java.srcDirs += "src/test/kotlin"
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
+    buildTypes {
+        debug {
+            buildConfigField "boolean", "NOSMAI_INTERNAL_LOGS", "true"
+        }
+        release {
+            buildConfigField "boolean", "NOSMAI_INTERNAL_LOGS", "false"
+        }
+    }
+
     defaultConfig {
         minSdk = 21
         consumerProguardFiles 'consumer-rules.pro'
@@ -101,6 +114,6 @@ android {
 
 repositories {
     flatDir {
-        dirs 'libs'
+        dirs "${rootProject.projectDir}/app/libs"
     }
 }

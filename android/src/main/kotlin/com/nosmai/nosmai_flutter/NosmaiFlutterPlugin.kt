@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.util.Base64
 import android.graphics.Color
-import android.util.Log
 import android.view.Surface
 import android.view.ViewGroup
 import androidx.annotation.NonNull
@@ -49,6 +48,9 @@ import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraCharacteristics
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 
 import com.nosmai.effect.api.NosmaiSDK
 import com.nosmai.effect.api.NosmaiBeauty
@@ -98,7 +100,11 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     private var oesListenersBoundView: NosmaiPreviewView? = null
     private var oesFirstFrameWatchdogGeneration: Long = 0
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
-    private val backgroundExecutor: ExecutorService = Executors.newCachedThreadPool()
+    private var backgroundExecutor: ExecutorService = Executors.newFixedThreadPool(3)
+    private val cloudDownloadWaiters =
+        ConcurrentHashMap<String, CopyOnWriteArrayList<Result>>()
+    @Volatile private var isEngineAttached = false
+    @Volatile private var flutterAssetPaths: List<String> = emptyList()
     private val pipelineStateListener = NosmaiEffects.PipelineStateListener { state ->
         runOnMain {
             try {
@@ -117,7 +123,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         if (oesModeDecided) return
         useOesCameraInput = isOesSafeDevice()
         oesModeDecided = true
-        Log.i(
+        NosmaiLog.i(
             TAG,
             if (useOesCameraInput) {
                 "OES camera input enabled for Flutter Android preview"
@@ -132,7 +138,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         try {
             pv.enableOesInput(useOesCameraInput)
         } catch (t: Throwable) {
-            Log.w(TAG, "enableOesInput unavailable; using YUV input: ${t.message}")
+            NosmaiLog.w(TAG, "enableOesInput unavailable; using YUV input: ${t.message}")
             useOesCameraInput = false
         }
 
@@ -149,7 +155,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 runOnMain { fallbackToYuvCamera(reason ?: "OES input error") }
             }
         } catch (t: Throwable) {
-            Log.w(TAG, "OES error listener unavailable: ${t.message}")
+            NosmaiLog.w(TAG, "OES error listener unavailable: ${t.message}")
         }
 
         try {
@@ -159,7 +165,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 }
             })
         } catch (t: Throwable) {
-            Log.w(TAG, "OES ready listener unavailable: ${t.message}")
+            NosmaiLog.w(TAG, "OES ready listener unavailable: ${t.message}")
             useOesCameraInput = false
         }
 
@@ -170,14 +176,14 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 }
             }
         } catch (t: Throwable) {
-            Log.w(TAG, "OES frame listener unavailable: ${t.message}")
+            NosmaiLog.w(TAG, "OES frame listener unavailable: ${t.message}")
         }
     }
 
     private fun handleOesReady(sourceView: NosmaiPreviewView, surfaceTexture: SurfaceTexture?) {
         if (!useOesCameraInput || surfaceTexture == null) return
         if (sourceView !== previewView) {
-            Log.i(TAG, "Ignoring stale OES SurfaceTexture from old preview view")
+            NosmaiLog.i(TAG, "Ignoring stale OES SurfaceTexture from old preview view")
             return
         }
         oesReadySurfaceTexture = surfaceTexture
@@ -196,14 +202,14 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 ensureCameraPermissionThenStart()
             }
         } catch (t: Throwable) {
-            Log.w(TAG, "OES SurfaceTexture wiring failed: ${t.message}")
+            NosmaiLog.w(TAG, "OES SurfaceTexture wiring failed: ${t.message}")
             fallbackToYuvCamera("OES SurfaceTexture wiring failed")
         }
     }
 
     private fun fallbackToYuvCamera(reason: String) {
         if (!useOesCameraInput) return
-        Log.w(TAG, "Falling back to YUV camera input: $reason")
+        NosmaiLog.w(TAG, "Falling back to YUV camera input: $reason")
         useOesCameraInput = false
         oesReadySurfaceTexture = null
         oesReadyView = null
@@ -225,7 +231,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             brand.contains("tecno") ||
             brand.contains("infinix")
         ) {
-            Log.w(TAG, "OES disabled by device guard: hw=$hardware, manufacturer=$manufacturer, brand=$brand")
+            NosmaiLog.w(TAG, "OES disabled by device guard: hw=$hardware, manufacturer=$manufacturer, brand=$brand")
             return false
         }
 
@@ -235,7 +241,6 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     companion object {
         private const val TAG = "NosmaiFlutterPlugin"
         private const val CHANNEL = "nosmai_camera_sdk"
-        private const val ASSET_MANIFEST_PATH = "flutter_assets/AssetManifest.json"
         private const val FILTERS_PREFIX = "assets/filters/"
         private const val NOSMAI_FILTERS_PREFIX = "assets/nosmai_filters/"
         private const val CACHE_DIR_NAME = "NosmaiLocalFilters"
@@ -291,7 +296,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                         }
                     }
                 } catch (e: Exception) {
-                    Log.w(TAG, "Direct processing failed, trying pipeline ready callback: ${e.message}")
+                    NosmaiLog.w(TAG, "Direct processing failed, trying pipeline ready callback: ${e.message}")
                 }
 
                 NosmaiSDK.addOnPipelineReady {
@@ -323,21 +328,25 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                             rotation
                         )
 
-                        Log.d(TAG, "Frame processed (callback)")
+                        NosmaiLog.d(TAG, "Frame processed (callback)")
                     } catch (e: Exception) {
-                        Log.e(TAG, "Pipeline processing error: ${e.message}", e)
+                        NosmaiLog.e(TAG, "Pipeline processing error: ${e.message}", e)
                     }
                 }
 
                 true
             } catch (e: Exception) {
-                Log.e(TAG, "Error processing external I420 buffer: ${e.message}", e)
+                NosmaiLog.e(TAG, "Error processing external I420 buffer: ${e.message}", e)
                 false
             }
         }
     }
 
     override fun onAttachedToEngine(@NonNull flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
+        isEngineAttached = true
+        if (backgroundExecutor.isShutdown) {
+            backgroundExecutor = Executors.newFixedThreadPool(3)
+        }
         context = flutterPluginBinding.applicationContext
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, CHANNEL)
         channel.setMethodCallHandler(this)
@@ -347,7 +356,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             "nosmai_camera_preview",
             object : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
                 override fun create(context: Context?, viewId: Int, args: Any?): PlatformView {
-                    Log.i(TAG, "Creating Nosmai PlatformView preview viewId=$viewId")
+                    NosmaiLog.i(TAG, "Creating Nosmai PlatformView preview viewId=$viewId")
                     val ctx = context ?: this@NosmaiFlutterPlugin.context
                     val container = android.widget.FrameLayout(ctx)
                     val pv = NosmaiPreviewView(ctx)
@@ -405,7 +414,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                                     cleanupInProgress = false
                                 } catch (_: Throwable) {}
                             } else {
-                                Log.i(TAG, "Ignoring stale PlatformView dispose for viewId=$viewId")
+                                NosmaiLog.i(TAG, "Ignoring stale PlatformView dispose for viewId=$viewId")
                             }
                             try {
                                 container.removeAllViews()
@@ -426,11 +435,13 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     }
 
     override fun onDetachedFromEngine(@NonNull binding: FlutterPlugin.FlutterPluginBinding) {
+        isEngineAttached = false
         unregisterPipelineStateListener()
         channel.setMethodCallHandler(null)
         try { surface?.release() } catch (_: Throwable) {}
         surface = null
         isSurfaceReady = false
+        cloudDownloadWaiters.clear()
         backgroundExecutor.shutdownNow()
     }
 
@@ -438,9 +449,9 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         when (call.method) {
             "getPlatformVersion" -> result.success("Android")
             "getLocalFilters" -> handleGetLocalFilters(call, result)
-            "getLocalEffects" -> handleGetLocalFiltersByType("effect", result)
-            "getLocalBackgrounds" -> handleGetLocalFiltersByType("background", result)
-            "getLocalBeautyEffects" -> handleGetLocalFiltersByType("beauty_effect", result)
+            "getLocalEffects" -> handleGetLocalFiltersByType(call, "effect", result)
+            "getLocalBackgrounds" -> handleGetLocalFiltersByType(call, "background", result)
+            "getLocalBeautyEffects" -> handleGetLocalFiltersByType(call, "beauty_effect", result)
             "applyEffect" -> handleApplyNosmaiPackage(call, "effectPath", result)
             "applyFilter" -> handleApplyNosmaiPackage(call, "filterPath", result)
             "getActiveEffects" -> handleGetActiveEffects(result)
@@ -526,7 +537,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             "getCloudFilters" -> handleGetCloudFilters(call, result)
             "downloadCloudFilter" -> handleDownloadCloudFilter(call, result)
             "removeCloudFilter" -> handleRemoveCloudFilter(call, result)
-            "getFilters" -> handleGetFilters(result)
+            "getFilters" -> handleGetFilters(call, result)
             "capturePhoto" -> handleCapturePhoto(result)
             "saveImageToGallery" -> handleSaveImageToGallery(call, result)
             "saveVideoToGallery" -> handleSaveVideoToGallery(call, result)
@@ -536,7 +547,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             "clearLocalFiltersCache" -> handleClearFilterCache(result)
             "getAllLocalFilters" -> handleGetAllLocalFilters(call, result)
             "getDebugFilters" -> handleGetDebugFilters(call, result)
-            "validateLocalFilters" -> handleValidateLocalFilters(result)
+            "validateLocalFilters" -> handleValidateLocalFilters(call, result)
             "reinitializePreview" -> handleReinitializePreview(result)
             "getEffectParameters" -> handleGetEffectParameters(result)
             "getEffectParameterValue" -> handleGetEffectParameterValue(call, result)
@@ -553,7 +564,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         try {
             NosmaiEffects.addPipelineStateListener(pipelineStateListener)
         } catch (t: Throwable) {
-            Log.w(TAG, "Unable to register active effects listener: ${t.message}")
+            NosmaiLog.w(TAG, "Unable to register active effects listener: ${t.message}")
         }
     }
 
@@ -561,7 +572,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         try {
             NosmaiEffects.removePipelineStateListener(pipelineStateListener)
         } catch (t: Throwable) {
-            Log.w(TAG, "Unable to remove active effects listener: ${t.message}")
+            NosmaiLog.w(TAG, "Unable to remove active effects listener: ${t.message}")
         }
     }
 
@@ -598,7 +609,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             map["type"] = map["type"] ?: "local"
             map["isDownloaded"] = map["isDownloaded"] ?: true
         } catch (t: Throwable) {
-            Log.w(TAG, "Failed to serialize filter info: ${t.message}")
+            NosmaiLog.w(TAG, "Failed to serialize filter info: ${t.message}")
         }
         return map
     }
@@ -666,7 +677,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         try {
             result.success(pipelineStateToMap(NosmaiEffects.getCurrentPipelineState()))
         } catch (t: Throwable) {
-            Log.e(TAG, "getActiveEffects error", t)
+            NosmaiLog.e(TAG, "getActiveEffects error", t)
             result.error("ACTIVE_EFFECTS_ERROR", t.message, null)
         }
     }
@@ -675,7 +686,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         try {
             result.success(filterInfoToMap(NosmaiEffects.getActiveFilterInfo()))
         } catch (t: Throwable) {
-            Log.e(TAG, "getActiveFilterInfo error", t)
+            NosmaiLog.e(TAG, "getActiveFilterInfo error", t)
             result.error("ACTIVE_FILTER_ERROR", t.message, null)
         }
     }
@@ -684,7 +695,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         try {
             result.success(filterInfoToMap(NosmaiEffects.getActiveEffectInfo()))
         } catch (t: Throwable) {
-            Log.e(TAG, "getActiveEffectInfo error", t)
+            NosmaiLog.e(TAG, "getActiveEffectInfo error", t)
             result.error("ACTIVE_EFFECT_ERROR", t.message, null)
         }
     }
@@ -707,29 +718,38 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             )
             normalized["filterType"] = filterType
             NosmaiEffects.removeEffect(NosmaiFilterInfo.fromMap(normalized))
-            result.success(true)
+            completeWhenPackageSlotCleared(filterType, result, booleanResult = true)
         } catch (t: Throwable) {
-            Log.e(TAG, "removeEffect error", t)
+            NosmaiLog.e(TAG, "removeEffect error", t)
             result.error("REMOVE_EFFECT_ERROR", t.message, null)
         }
     }
 
     // --- Local Filters ---
+    private fun updateFlutterAssetPaths(call: MethodCall) {
+        val paths = call.argument<List<*>>("assetPaths") ?: return
+        flutterAssetPaths = paths.mapNotNull { value ->
+            (value as? String)?.takeIf { it.isNotBlank() }
+        }
+    }
+
     private fun handleGetLocalFilters(call: MethodCall, result: Result) {
         try {
+            updateFlutterAssetPaths(call)
             val forceRefresh = call.argument<Boolean>("forceRefresh") ?: false
             if (forceRefresh) clearFilterCache()
 
             val filters = getNosmaiFilters()
             result.success(filters)
         } catch (t: Throwable) {
-            Log.e(TAG, "getLocalFilters error", t)
+            NosmaiLog.e(TAG, "getLocalFilters error", t)
             result.error("FILTER_LOAD_ERROR", t.message, null)
         }
     }
 
     private fun handleGetAllLocalFilters(call: MethodCall, result: Result) {
         try {
+            updateFlutterAssetPaths(call)
             val forceRefresh = call.argument<Boolean>("forceRefresh") ?: false
             if (forceRefresh) clearFilterCache()
 
@@ -745,55 +765,41 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             }
             result.success(grouped)
         } catch (t: Throwable) {
-            Log.e(TAG, "getAllLocalFilters error", t)
+            NosmaiLog.e(TAG, "getAllLocalFilters error", t)
             result.error("FILTER_LOAD_ERROR", t.message, null)
         }
     }
 
     private fun handleGetDebugFilters(call: MethodCall, result: Result) {
-        val requestedType = parseDebugFilterType(
-            call.argument<String>("filterType") ?: call.argument<String>("type")
-        )
-
         try {
-            NosmaiEffects.getDebugFilters(requestedType, object : NosmaiEffects.DebugFiltersCallback {
-                override fun onComplete(filters: MutableList<NosmaiFilterInfo>?, error: Throwable?) {
-                    if (error != null) {
-                        result.error("DEBUG_FILTER_LOAD_ERROR", error.message, null)
-                        return
-                    }
-
-                    val out = filters.orEmpty().map { info ->
-                        val map = HashMap<String, Any?>()
-                        info.toMap().forEach { entry -> map[entry.key] = entry.value }
-                        info.getPath()?.takeIf { it.isNotBlank() }?.let { path ->
-                            map["path"] = path
-                            map["effectPath"] = path
-                        }
-                        map["filterType"] = info.getTypeKey() ?: "unknown"
-                        map["type"] = map["type"] ?: "local"
-                        map["isDownloaded"] = map["isDownloaded"] ?: true
-                        map["debug"] = true
-                        map
-                    }
-                    result.success(out)
-                }
-            })
+            updateFlutterAssetPaths(call)
+            val requestedType = call.argument<String>("filterType")
+                ?: call.argument<String>("type")
+            val normalizedType = requestedType
+                ?.takeIf { it.isNotBlank() && !it.equals("all", ignoreCase = true) }
+                ?.let(::normalizeFilterType)
+            val filters = getNosmaiFilters().filter { filter ->
+                filter["debug"] == true &&
+                    (normalizedType == null ||
+                        normalizeFilterType(filter["filterType"]?.toString()) == normalizedType)
+            }
+            result.success(filters)
         } catch (t: Throwable) {
-            Log.e(TAG, "getDebugFilters error", t)
+            NosmaiLog.e(TAG, "getDebugFilters error", t)
             result.error("DEBUG_FILTER_LOAD_ERROR", t.message, null)
         }
     }
 
-    private fun handleGetLocalFiltersByType(filterType: String, result: Result) {
+    private fun handleGetLocalFiltersByType(call: MethodCall, filterType: String, result: Result) {
         try {
+            updateFlutterAssetPaths(call)
             val normalizedType = normalizeFilterType(filterType)
             val filters = getNosmaiFilters().filter {
                 normalizeFilterType(it["filterType"]?.toString()) == normalizedType
             }
             result.success(filters)
         } catch (t: Throwable) {
-            Log.e(TAG, "getLocalFiltersByType error", t)
+            NosmaiLog.e(TAG, "getLocalFiltersByType error", t)
             result.error("FILTER_LOAD_ERROR", t.message, null)
         }
     }
@@ -811,16 +817,24 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         try {
             val file = resolveEffectToFile(effectPathArg)
             if (file == null || !file.exists()) {
-                Log.w(TAG, "Effect file not found for: $effectPathArg")
+                NosmaiLog.w(TAG, "Effect file not found for: $effectPathArg")
                 result.success(false)
                 return
             }
 
-            val success = NosmaiSDK.applyEffect(file.absolutePath)
-            result.success(success)
+            NosmaiEffects.applyEffect(file.absolutePath, object : NosmaiEffects.EffectCallback {
+                override fun onSuccess() {
+                    mainHandler.post { result.success(true) }
+                }
+
+                override fun onError(errorMessage: String?) {
+                    NosmaiLog.w(TAG, "Package apply failed: ${errorMessage ?: "unknown error"}")
+                    mainHandler.post { result.success(false) }
+                }
+            })
 
         } catch (t: Throwable) {
-            Log.e(TAG, "applyEffect error", t)
+            NosmaiLog.e(TAG, "applyEffect error", t)
             result.success(false)
         }
     }
@@ -838,7 +852,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             initializeSdk(act, key)
             result.success(true)
         } catch (t: Throwable) {
-            Log.e(TAG, "initWithLicense error", t)
+            NosmaiLog.e(TAG, "initWithLicense error", t)
             result.success(false)
         }
     }
@@ -892,7 +906,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             try {
                 pv.initializePipeline()
             } catch (e: Throwable) {
-                Log.w(TAG, "⚠️ Pipeline initialization warning: ${e.message}")
+                NosmaiLog.w(TAG, "⚠️ Pipeline initialization warning: ${e.message}")
             }
         }
         
@@ -901,7 +915,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         if (usingPlatformView && pendingStartProcessing && !isProcessingActive && previewView != null) {
             Handler(Looper.getMainLooper()).post {
                 try { attemptDeferredStart() } catch (t: Throwable) {
-                    Log.e(TAG, "PlatformView start after SDK init failed", t)
+                    NosmaiLog.e(TAG, "PlatformView start after SDK init failed", t)
                 }
             }
         }
@@ -931,6 +945,71 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             }
         } catch (_: Throwable) {}
     }
+    
+
+    private fun handleCreateTexture(result: Result) {
+        try {
+            textureEntry = textures.createSurfaceTexture()
+            surfaceReboundOnce = false
+            isSurfaceReady = false
+            result.success(textureEntry!!.id().toInt())
+        } catch (t: Throwable) {
+            NosmaiLog.e(TAG, "createTexture error", t)
+            result.error("TEXTURE_ERROR", t.message, null)
+        }
+    }
+
+    private fun handleSetRenderSurface(call: MethodCall, result: Result) {
+        try {
+            val texId = call.argument<Number>("textureId")?.toInt()
+            val w = call.argument<Number>("width")?.toInt() ?: 720
+            val h = call.argument<Number>("height")?.toInt() ?: 1280
+            if (texId == null) {
+                result.error("ARG_ERROR", "textureId required", null)
+                return
+            }
+            val entry = textureEntry
+            if (entry == null) {
+                result.success(false)
+                return
+            }
+            val st = entry.surfaceTexture()
+            st.setDefaultBufferSize(w, h)
+            surface = Surface(st)
+            
+            if (isSdkInitialized) {
+                NosmaiSDK.setRenderSurface(surface!!, w, h)
+                try {
+                    if (!isSwitchingCamera && pendingMirrorForNextFrame == null) {
+                        NosmaiSDK.setMirrorX(isFrontCamera)
+                    } else {
+                        pendingMirrorForNextFrame = isFrontCamera
+                    }
+                } catch (_: Throwable) {}
+                isSurfaceReady = true
+                if (pendingStartProcessing && !isProcessingActive) {
+                    try {
+                        previewView?.let {
+                            NosmaiSDK.startProcessing(it)
+                            isProcessingActive = true
+                            ensureCameraPermissionThenStart()
+                        }
+                    } catch (e: Throwable) { NosmaiLog.e(TAG, "deferred startProcessing error", e) }
+                    pendingStartProcessing = false
+                }
+                result.success(true)
+            } else {
+                pendingSurfaceWidth = w
+                pendingSurfaceHeight = h
+                isSurfaceReady = true
+                result.success(true)
+            }
+        } catch (t: Throwable) {
+            NosmaiLog.e(TAG, "setRenderSurface error", t)
+            result.success(false)
+        }
+    }
+
     // --- Camera / Processing ---
     private var isFrontCamera: Boolean = true
     @Volatile private var isSwitchingCamera: Boolean = false
@@ -943,13 +1022,13 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         try {
             val pos = call.argument<String>("position") ?: "front"
             isFrontCamera = (pos == "front")
-            Log.d(TAG, "ConfigureCamera: position=$pos, isFrontCamera=$isFrontCamera")
+            NosmaiLog.d(TAG, "ConfigureCamera: position=$pos, isFrontCamera=$isFrontCamera")
             try { NosmaiSDK.setCameraFacing(isFrontCamera) } catch (_: Throwable) {}
             try { NosmaiSDK.setMirrorX(isFrontCamera) } catch (_: Throwable) {}
-            Log.d(TAG, "SetMirrorX called with: $isFrontCamera")
+            NosmaiLog.d(TAG, "SetMirrorX called with: $isFrontCamera")
             result.success(null)
         } catch (t: Throwable) {
-            Log.e(TAG, "configureCamera error", t)
+            NosmaiLog.e(TAG, "configureCamera error", t)
             result.error("CONFIG_ERROR", t.message, null)
         }
     }
@@ -957,7 +1036,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     private fun handleStartProcessing(result: Result) {
         try {
             if (usingPlatformView && isProcessingActive) {
-                Log.i(TAG, "PlatformView already active, skipping duplicate start")
+                NosmaiLog.i(TAG, "PlatformView already active, skipping duplicate start")
                 pendingStartProcessing = false
                 if (!isCameraRunning) {
                     ensureCameraPermissionThenStart()
@@ -971,7 +1050,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             } else {
                 val now = System.currentTimeMillis()
                 if (cleanupInProgress || (now - lastCleanupAtMs) < 700) {
-                    Log.d(TAG, "Cleanup in progress, deferring start...")
+                    NosmaiLog.d(TAG, "Cleanup in progress, deferring start...")
                     pendingStartProcessing = true
                     val delay = (700 - (now - lastCleanupAtMs)).coerceAtLeast(100)
                     Handler(Looper.getMainLooper()).postDelayed({
@@ -985,7 +1064,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             val act = activity
             if (act != null && previewView == null && !usingPlatformView) {
                 if (textureEntry == null && surface == null) {
-                    Log.d(TAG, "Preview view not ready yet, deferring start until AndroidView is created")
+                    NosmaiLog.d(TAG, "Preview view not ready yet, deferring start until AndroidView is created")
                     pendingStartProcessing = true
                     Handler(Looper.getMainLooper()).postDelayed({
                         try { attemptDeferredStart() } catch (_: Throwable) {}
@@ -993,7 +1072,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                     result.success(null)
                     return
                 }
-                Log.d(TAG, "   Creating off-screen NosmaiPreviewView (texture mode)")
+                NosmaiLog.d(TAG, "   Creating off-screen NosmaiPreviewView (texture mode)")
                 previewView = NosmaiPreviewView(act)
                 previewView?.let { configurePreviewViewForCamera(it) }
                 val root = act.findViewById<ViewGroup>(android.R.id.content)
@@ -1028,7 +1107,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             try { previewView?.requestRenderUpdate() } catch (_: Throwable) {}
             result.success(null)
         } catch (t: Throwable) {
-            Log.e(TAG, "startProcessing error", t)
+            NosmaiLog.e(TAG, "startProcessing error", t)
             result.error("START_ERROR", t.message, null)
         }
     }
@@ -1045,23 +1124,23 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             result.success(null)
             Handler(Looper.getMainLooper()).postDelayed({ cleanupInProgress = false }, 400)
         } catch (t: Throwable) {
-            Log.e(TAG, "stopProcessing error", t)
+            NosmaiLog.e(TAG, "stopProcessing error", t)
             result.error("STOP_ERROR", t.message, null)
         }
     }
 
     private fun handlePauseCamera(result: Result) {
         try {
-            Log.d(TAG, "⏸️ pauseCamera called (isProcessingActive=$isProcessingActive, isCameraPaused=$isCameraPaused)")
+            NosmaiLog.d(TAG, "⏸️ pauseCamera called (isProcessingActive=$isProcessingActive, isCameraPaused=$isCameraPaused)")
 
             if (!isProcessingActive) {
-                Log.w(TAG, "   ⚠️ Processing not active, cannot pause")
+                NosmaiLog.w(TAG, "   ⚠️ Processing not active, cannot pause")
                 result.success(false)
                 return
             }
 
             if (isCameraPaused) {
-                Log.w(TAG, "   ⚠️ Camera already paused")
+                NosmaiLog.w(TAG, "   ⚠️ Camera already paused")
                 result.success(true)
                 return
             }
@@ -1069,17 +1148,17 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             // Only stop camera hardware - SDK processing stays active
             try {
                 stopCameraHelper(false)
-                Log.d(TAG, "Camera hardware stopped")
+                NosmaiLog.d(TAG, "Camera hardware stopped")
             } catch (e: Throwable) {
-                Log.w(TAG, "Camera stop warning: ${e.message}")
+                NosmaiLog.w(TAG, "Camera stop warning: ${e.message}")
             }
 
             isCameraPaused = true
-            Log.d(TAG, "Camera paused successfully")
+            NosmaiLog.d(TAG, "Camera paused successfully")
             result.success(true)
 
         } catch (t: Throwable) {
-            Log.e(TAG, "pauseCamera error", t)
+            NosmaiLog.e(TAG, "pauseCamera error", t)
             result.error("PAUSE_ERROR", t.message, null)
         }
     }
@@ -1088,13 +1167,13 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         try {
 
             if (!isProcessingActive) {
-                Log.w(TAG, "Processing not active, cannot resume")
+                NosmaiLog.w(TAG, "Processing not active, cannot resume")
                 result.success(false)
                 return
             }
 
             if (!isCameraPaused) {
-                Log.w(TAG, "Camera not paused, nothing to resume")
+                NosmaiLog.w(TAG, "Camera not paused, nothing to resume")
                 result.success(true)
                 return
             }
@@ -1102,13 +1181,13 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             try {
                 startCamera()
             } catch (e: Throwable) {
-                Log.w(TAG, "Camera restart warning: ${e.message}")
+                NosmaiLog.w(TAG, "Camera restart warning: ${e.message}")
             }
 
             result.success(true)
 
         } catch (t: Throwable) {
-            Log.e(TAG, "resumeCamera error", t)
+            NosmaiLog.e(TAG, "resumeCamera error", t)
             result.error("RESUME_ERROR", t.message, null)
         }
     }
@@ -1124,7 +1203,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             oesReadyView = null
             result.success(null)
         } catch (t: Throwable) {
-            Log.e(TAG, "detachCameraView error", t)
+            NosmaiLog.e(TAG, "detachCameraView error", t)
             result.success(null)
         }
     }
@@ -1147,7 +1226,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             camera2Helper?.setFlashMode(flashMode)
             result.success(true)
         } catch (t: Throwable) {
-            Log.e(TAG, "setFlashMode error", t)
+            NosmaiLog.e(TAG, "setFlashMode error", t)
             result.error("FLASH_ERROR", "Failed to set flash mode: ${t.message}", null)
         }
     }
@@ -1164,7 +1243,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
             result.success(modeString)
         } catch (t: Throwable) {
-            Log.e(TAG, "getFlashMode error", t)
+            NosmaiLog.e(TAG, "getFlashMode error", t)
             result.success("off")
         }
     }
@@ -1187,7 +1266,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             camera2Helper?.setTorchMode(torchMode)
             result.success(true)
         } catch (t: Throwable) {
-            Log.e(TAG, "setTorchMode error", t)
+            NosmaiLog.e(TAG, "setTorchMode error", t)
             result.error("TORCH_ERROR", "Failed to set torch mode: ${t.message}", null)
         }
     }
@@ -1203,7 +1282,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
             result.success(modeString)
         } catch (t: Throwable) {
-            Log.e(TAG, "getTorchMode error", t)
+            NosmaiLog.e(TAG, "getTorchMode error", t)
             result.success("off")
         }
     }
@@ -1225,7 +1304,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
             result.success(false)
         } catch (t: Throwable) {
-            Log.e(TAG, "hasTorch error", t)
+            NosmaiLog.e(TAG, "hasTorch error", t)
             result.success(false)
         }
     }
@@ -1290,21 +1369,21 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                             } catch (_: Throwable) {}
                             result.success(true)
                         } catch (e: Throwable) {
-                            Log.e(TAG, "switchCamera delayed open error", e)
+                            NosmaiLog.e(TAG, "switchCamera delayed open error", e)
                             result.success(false)
                         } finally {
                             isSwitchingCamera = false
                         }
                     }, 120)
                 } catch (t: Throwable) {
-                    Log.e(TAG, "switchCamera error", t)
+                    NosmaiLog.e(TAG, "switchCamera error", t)
                     result.success(false)
                     isSwitchingCamera = false
                 }
             }
         } catch (t: Throwable) {
             isSwitchingCamera = false
-            Log.e(TAG, "switchCamera error", t)
+            NosmaiLog.e(TAG, "switchCamera error", t)
             result.success(false)
         }
     }
@@ -1315,29 +1394,70 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             result.success(success)
 
         } catch (t: Throwable) {
-            Log.e(TAG, "removeAllFilters error", t)
+            NosmaiLog.e(TAG, "removeAllFilters error", t)
             result.error("REMOVE_FILTERS_ERROR", t.message, null)
         }
     }
 
     private fun handleClearAREffect(result: Result) {
         try {
-            NosmaiSDK.clearAREffect()
-            result.success(null)
+            NosmaiEffects.clearAREffect()
+            completeWhenPackageSlotCleared("effect", result)
         } catch (t: Throwable) {
-            Log.e(TAG, "clearAREffect error", t)
+            NosmaiLog.e(TAG, "clearAREffect error", t)
             result.error("CLEAR_AR_ERROR", t.message, null)
         }
     }
 
     private fun handleClearFilter(result: Result) {
         try {
-            NosmaiSDK.clearFilter()
-            result.success(null)
+            NosmaiEffects.clearFilter()
+            completeWhenPackageSlotCleared("filter", result)
         } catch (t: Throwable) {
-            Log.e(TAG, "clearFilter error", t)
+            NosmaiLog.e(TAG, "clearFilter error", t)
             result.error("CLEAR_FILTER_ERROR", t.message, null)
         }
+    }
+
+    private fun completeWhenPackageSlotCleared(
+        filterType: String,
+        result: Result,
+        booleanResult: Boolean = false
+    ) {
+        val normalized = normalizeFilterType(filterType)
+        val deadline = android.os.SystemClock.uptimeMillis() + 2_000L
+        val poll = object : Runnable {
+            override fun run() {
+                try {
+                    val state = NosmaiEffects.getCurrentPipelineState()
+                    val cleared = when (normalized) {
+                        "filter" -> state.activeFilterPath.isNullOrBlank()
+                        "background" -> state.activeBackgroundPackagePath.isNullOrBlank()
+                        "beauty_effect", "effect" ->
+                            state.activeEffectPath.isNullOrBlank()
+                        else -> !NosmaiEffectsEngine.hasActiveEffect()
+                    }
+                    if (cleared) {
+                        result.success(if (booleanResult) true else null)
+                    } else if (android.os.SystemClock.uptimeMillis() >= deadline) {
+                        if (booleanResult) {
+                            result.success(false)
+                        } else {
+                            result.error(
+                                "CLEAR_TIMEOUT",
+                                "Package slot did not clear in time",
+                                normalized
+                            )
+                        }
+                    } else {
+                        mainHandler.postDelayed(this, 16L)
+                    }
+                } catch (t: Throwable) {
+                    result.error("CLEAR_ERROR", t.message, normalized)
+                }
+            }
+        }
+        mainHandler.post(poll)
     }
 
     private fun handleClearAll(result: Result) {
@@ -1345,7 +1465,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             val success = NosmaiSDK.clearAllEffects()
             result.success(success)
         } catch (t: Throwable) {
-            Log.e(TAG, "clearAll error", t)
+            NosmaiLog.e(TAG, "clearAll error", t)
             result.error("CLEAR_ALL_ERROR", t.message, null)
         }
     }
@@ -1400,7 +1520,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                     start()
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to start audio recording", e)
+                NosmaiLog.e(TAG, "Failed to start audio recording", e)
                 audioRecorder = null
             }
 
@@ -1424,7 +1544,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 }
             })
         } catch (t: Throwable) {
-            Log.e(TAG, "startRecording error", t)
+            NosmaiLog.e(TAG, "startRecording error", t)
             result.success(false)
         }
     }
@@ -1447,7 +1567,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 audioRecorder?.release()
                 audioRecorder = null
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to stop audio recording", e)
+                NosmaiLog.e(TAG, "Failed to stop audio recording", e)
             }
 
             val start = recordingStartMs
@@ -1493,7 +1613,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                                     Handler(Looper.getMainLooper()).post { result.success(map) }
                                 }
                             } catch (e: Exception) {
-                                Log.e(TAG, "Failed to merge audio/video", e)
+                                NosmaiLog.e(TAG, "Failed to merge audio/video", e)
                                 // Return video without audio
                                 val size = try { File(videoPath).length().toInt() } catch (_: Throwable) { 0 }
                                 val map = mutableMapOf<String, Any?>(
@@ -1520,7 +1640,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 }
             })
         } catch (t: Throwable) {
-            Log.e(TAG, "stopRecording error", t)
+            NosmaiLog.e(TAG, "stopRecording error", t)
             isRecording = false
             result.success(mapOf(
                 "success" to false,
@@ -1545,10 +1665,10 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     ) {
         try {
             operation()
-            Log.d(TAG, "$filterName applied successfully")
+            NosmaiLog.d(TAG, "$filterName applied successfully")
             result.success(null)
         } catch (licenseError: IllegalStateException) {
-            Log.e(TAG, "$filterName error: ${licenseError.message}", licenseError)
+            NosmaiLog.e(TAG, "$filterName error: ${licenseError.message}", licenseError)
             val code = if (licenseError.message?.contains(
                     "license",
                     ignoreCase = true
@@ -1556,7 +1676,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             ) "INVALID_LICENSE" else "FILTER_ERROR"
             result.error(code, licenseError.message, null)
         } catch (t: Throwable) {
-            Log.e(TAG, "$filterName error: ${t.message}", t)
+            NosmaiLog.e(TAG, "$filterName error: ${t.message}", t)
             result.error("FILTER_ERROR", t.message, null)
         }
     }
@@ -1574,7 +1694,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     }
 
     private fun handleApplySkinSmoothing(call: MethodCall, result: Result) {
-        Log.d("[FilterTest]", "Apply Smoothing")
+        NosmaiLog.d("[FilterTest]", "Apply Smoothing")
         if (!isSdkInitialized) {
             result.error("FILTER_ERROR", "SDK not initialized. Call initWithLicense first.", null)
             return
@@ -1605,10 +1725,46 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             NosmaiBeauty.applySkinWhitening(level)
             result.success(null)
         } catch (t: Throwable) { 
-            Log.e(TAG, "SkinWhitening error: ${t.message}", t)
+            NosmaiLog.e(TAG, "SkinWhitening error: ${t.message}", t)
             result.error("FILTER_ERROR", t.message, null) 
         }
     }
+
+    private fun handleApplyFaceSlimming(call: MethodCall, result: Result) {
+        try {
+            if (!isSdkInitialized) {
+                result.error("FILTER_ERROR", "SDK not initialized.", null)
+                return
+            }
+            
+            val level = call.argument<Number>("level")?.toDouble() ?: 0.0
+            val normalized = (level / 10.0).coerceIn(0.0, 1.0)
+            NosmaiBeauty.applyFaceSlimming(normalized.toFloat())
+            result.success(null)
+        } catch (t: Throwable) { 
+            NosmaiLog.e(TAG, "FaceSlimming error: ${t.message}", t)
+            result.error("FILTER_ERROR", t.message, null) 
+        }
+    }
+
+    private fun handleApplyEyeEnlargement(call: MethodCall, result: Result) {
+        try {
+            val level = call.argument<Number>("level")?.toDouble() ?: 0.0
+            val normalized = (level / 10.0).coerceIn(0.0, 1.0)
+            NosmaiBeauty.applyEyeEnlargement(normalized.toFloat())
+            result.success(null)
+        } catch (t: Throwable) { result.error("FILTER_ERROR", t.message, null) }
+    }
+
+    private fun handleApplyNoseSize(call: MethodCall, result: Result) {
+        try {
+            val level = call.argument<Number>("level")?.toDouble() ?: 0.0
+            val normalized = (level / 100.0).coerceIn(0.0, 1.0)
+            NosmaiBeauty.applyNoseSize(normalized.toFloat())
+            result.success(null)
+        } catch (t: Throwable) { result.error("FILTER_ERROR", t.message, null) }
+    }
+
     private fun handleApplyBrightness(call: MethodCall, result: Result) {
         try {
             val brightness = call.argument<Number>("brightness")?.toDouble() ?: 0.0
@@ -1650,7 +1806,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             
             result.success(null)
         } catch (t: Throwable) {
-            Log.e(TAG, "RGB filter error: ${t.message}", t)
+            NosmaiLog.e(TAG, "RGB filter error: ${t.message}", t)
             result.error("FILTER_ERROR", t.message, null)
         }
     }
@@ -1696,7 +1852,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
             result.success(true)
         } catch (t: Throwable) {
-            Log.e(TAG, "Lipstick error: ${t.message}", t)
+            NosmaiLog.e(TAG, "Lipstick error: ${t.message}", t)
             result.error("FILTER_ERROR", t.message, null)
         }
     }
@@ -1721,7 +1877,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
             result.success(true)
         } catch (t: Throwable) {
-            Log.e(TAG, "Eyeshadow error: ${t.message}", t)
+            NosmaiLog.e(TAG, "Eyeshadow error: ${t.message}", t)
             result.error("FILTER_ERROR", t.message, null)
         }
     }
@@ -1738,7 +1894,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
             result.success(true)
         } catch (t: Throwable) {
-            Log.e(TAG, "Blusher error: ${t.message}", t)
+            NosmaiLog.e(TAG, "Blusher error: ${t.message}", t)
             result.error("FILTER_ERROR", t.message, null)
         }
     }
@@ -1755,7 +1911,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
             result.success(true)
         } catch (t: Throwable) {
-            Log.e(TAG, "Eyelash error: ${t.message}", t)
+            NosmaiLog.e(TAG, "Eyelash error: ${t.message}", t)
             result.error("FILTER_ERROR", t.message, null)
         }
     }
@@ -1772,7 +1928,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
             result.success(true)
         } catch (t: Throwable) {
-            Log.e(TAG, "Eyebrow error: ${t.message}", t)
+            NosmaiLog.e(TAG, "Eyebrow error: ${t.message}", t)
             result.error("FILTER_ERROR", t.message, null)
         }
     }
@@ -1796,7 +1952,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         try {
             result.success(NosmaiBeauty.isMakeupActive(category))
         } catch (t: Throwable) {
-            Log.e(TAG, "hasMakeup error: ${t.message}", t)
+            NosmaiLog.e(TAG, "hasMakeup error: ${t.message}", t)
             result.success(false)
         }
     }
@@ -1839,7 +1995,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                     NosmaiBeauty.applySkinWhitening(normalizedUnit(level))
                 }
                 else -> {
-                    Log.w(TAG, "Unknown makeup filter: $filterName")
+                    NosmaiLog.w(TAG, "Unknown makeup filter: $filterName")
                     result.error("FILTER_ERROR", "Unsupported makeup filter: $filterName", null)
                     return
                 }
@@ -1847,7 +2003,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             
             result.success(null)
         } catch (t: Throwable) {
-            Log.e(TAG, "MakeupBlendLevel error: ${t.message}", t)
+            NosmaiLog.e(TAG, "MakeupBlendLevel error: ${t.message}", t)
             result.error("FILTER_ERROR", t.message, null)
         }
     }
@@ -1911,7 +2067,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
             result.success(true)
         } catch (t: Throwable) {
-            Log.e(TAG, "setEyeColor error: ${t.message}", t)
+            NosmaiLog.e(TAG, "setEyeColor error: ${t.message}", t)
             result.success(false)
         }
     }
@@ -1967,7 +2123,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
         // Android SDK doesn't have combined HSB adjust, so we apply hue only
         // Saturation and brightness would need custom implementation
-        Log.d(TAG, "Adjusting HSB - hue: $hue, saturation: $saturation, brightness: $brightness")
+        NosmaiLog.d(TAG, "Adjusting HSB - hue: $hue, saturation: $saturation, brightness: $brightness")
         executeBeautyFilter("AdjustHSB", {
             NosmaiBeauty.applyHue(hue.toFloat())
         }, result)
@@ -1985,7 +2141,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             NosmaiBeauty.applyWhiteBalance(temperature.toFloat(), tint.toFloat())
             result.success(null)
         } catch (t: Throwable) {
-            Log.e(TAG, "applyWhiteBalance error: ${t.message}", t)
+            NosmaiLog.e(TAG, "applyWhiteBalance error: ${t.message}", t)
             result.error("FILTER_ERROR", t.message, null)
         }
     }
@@ -2001,10 +2157,10 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             // Check if beauty features are enabled by license
             // This matches iOS behavior: checks license feature enablement
             val isEnabled = com.nosmai.effect.internal.Nosmai.isBeautyEnabled()
-            Log.d(TAG, "isBeautyEffectEnabled called: $isEnabled")
+            NosmaiLog.d(TAG, "isBeautyEffectEnabled called: $isEnabled")
             result.success(isEnabled)
         } catch (t: Throwable) {
-            Log.e(TAG, "isBeautyEffectEnabled error: ${t.message}", t)
+            NosmaiLog.e(TAG, "isBeautyEffectEnabled error: ${t.message}", t)
             result.success(false)
         }
     }
@@ -2046,7 +2202,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             NosmaiEffects.setBackgroundSegmentation(config)
             result.success(true)
         } catch (t: Throwable) {
-            Log.e(TAG, "setBackgroundSegmentation error", t)
+            NosmaiLog.e(TAG, "setBackgroundSegmentation error", t)
             result.success(false)
         }
     }
@@ -2057,7 +2213,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             NosmaiEffects.clearBackgroundSegmentation()
             result.success(true)
         } catch (t: Throwable) {
-            Log.e(TAG, "clearBackgroundSegmentation error", t)
+            NosmaiLog.e(TAG, "clearBackgroundSegmentation error", t)
             result.success(false)
         }
     }
@@ -2067,7 +2223,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         return when (c) {
             "fx_and_filters", "filter" -> "filter"
             "special_effects", "effect" -> "effect"
-            "beauty_effects", "beauty_effect" -> "beauty_effect"
+            "beauty", "beauty_effects", "beauty_effect", "makeup" -> "beauty_effect"
             "background", "backgrounds", "bg" -> "background"
             else -> "effect"
         }
@@ -2093,6 +2249,13 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 val fetchOk = NosmaiCloud.fetch(query)
                 val list = NosmaiCloud.cachedList()
                 val pagination = NosmaiCloud.pagination()
+                val requestedOutputType = when (query.filterType) {
+                    "effects" -> "effect"
+                    "filter" -> "filter"
+                    "bg" -> "background"
+                    "beauty_effect" -> "beauty_effect"
+                    else -> null
+                }
                 val out = ArrayList<Map<String, Any?>>()
                 for (it in list) {
                     val id = it.id
@@ -2101,7 +2264,10 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                     val type = "cloud"
                     val downloaded = it.isDownloaded
                     val localPath = it.localPath
-                    val filterType = mapCategoryToFilterType(it.category)
+                    // A filtered endpoint is authoritative. Category is a display
+                    // grouping (for example "Makeup"), not always the package type.
+                    val filterType = requestedOutputType
+                        ?: mapCategoryToFilterType(it.category)
                     val fileSize = try {
                         if (downloaded && localPath.isNotBlank()) File(localPath).length().toInt() else 0
                     } catch (_: Throwable) {
@@ -2110,6 +2276,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
                     val m = HashMap<String, Any?>()
                     m["id"] = id
+                    m["filterId"] = id
                     m["name"] = name
                     m["displayName"] = displayName
                     m["type"] = type
@@ -2174,35 +2341,63 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         val filterId = call.argument<String>("filterId")
         if (filterId.isNullOrBlank()) { result.error("ARG_ERROR", "filterId required", null); return }
 
-        Thread {
-            try {
-                val latch = java.util.concurrent.CountDownLatch(1)
-                var ok = false
-                var path: String? = null
-                var err: String? = null
-                NosmaiCloud.download(filterId, object : NosmaiCloud.DownloadCallback {
-                    override fun onComplete(id: String, success: Boolean, localPath: String?, error: String?) {
-                        ok = success
-                        path = localPath
-                        err = error
-                        latch.countDown()
-                    }
-                })
-                latch.await()
-                val map = HashMap<String, Any?>()
-                map["success"] = ok
-                if (ok && !path.isNullOrBlank()) map["path"] = path
-                if (!ok && !err.isNullOrBlank()) map["error"] = err
+        val waiters = cloudDownloadWaiters.computeIfAbsent(filterId) {
+            CopyOnWriteArrayList()
+        }
+        waiters.add(result)
+        if (waiters.size > 1) return
 
-                Handler(Looper.getMainLooper()).post {
-                    result.success(map)
-                }
-            } catch (t: Throwable) {
-                Handler(Looper.getMainLooper()).post {
-                    result.success(mapOf("success" to false, "error" to (t.message ?: "Unknown error")))
+        try {
+            backgroundExecutor.execute {
+                try {
+                    val latch = java.util.concurrent.CountDownLatch(1)
+                    var ok = false
+                    var path: String? = null
+                    NosmaiCloud.download(filterId, object : NosmaiCloud.DownloadCallback {
+                        override fun onComplete(id: String, success: Boolean, localPath: String?, error: String?) {
+                            ok = success
+                            path = localPath
+                            latch.countDown()
+                        }
+                    })
+                    val completed = latch.await(60, TimeUnit.SECONDS)
+                    val map = HashMap<String, Any?>()
+                    map["success"] = completed && ok
+                    if (completed && ok && !path.isNullOrBlank()) {
+                        map["path"] = path
+                        map["localPath"] = path
+                    } else {
+                        map["error"] = if (!completed) {
+                            "Cloud filter download timed out"
+                        } else {
+                            "Cloud filter download failed"
+                        }
+                    }
+
+                    completeCloudDownload(filterId, map)
+                } catch (t: Throwable) {
+                    completeCloudDownload(
+                        filterId,
+                        mapOf("success" to false, "error" to "Cloud filter download failed")
+                    )
                 }
             }
-        }.start()
+        } catch (t: Throwable) {
+            completeCloudDownload(
+                filterId,
+                mapOf("success" to false, "error" to "Cloud filter download unavailable")
+            )
+        }
+    }
+
+    private fun completeCloudDownload(filterId: String, response: Map<String, Any?>) {
+        mainHandler.post {
+            val callbacks = cloudDownloadWaiters.remove(filterId) ?: return@post
+            if (!isEngineAttached) return@post
+            callbacks.forEach { callback ->
+                callback.success(response)
+            }
+        }
     }
 
     private fun handleRemoveCloudFilter(call: MethodCall, result: Result) {
@@ -2214,9 +2409,41 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
         try {
             var removed = false
+            val downloadedPaths = linkedSetOf<String>()
+            try {
+                com.nosmai.effect.internal.NosmaiCloudFilter
+                    .getFilterLocalPath(filterId)
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let(downloadedPaths::add)
+            } catch (_: Throwable) {}
+            try {
+                NosmaiCloud.cachedList()
+                    .firstOrNull { it.id.equals(filterId, ignoreCase = true) }
+                    ?.localPath
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let(downloadedPaths::add)
+            } catch (_: Throwable) {}
+            downloadedPaths.forEach { downloadedPath ->
+                try {
+                    val file = File(downloadedPath)
+                    val canonical = file.canonicalFile
+                    val allowedRoots = listOf(
+                        context.filesDir.canonicalFile,
+                        context.cacheDir.canonicalFile
+                    )
+                    val insideAppStorage = allowedRoots.any { root ->
+                        canonical.path == root.path ||
+                            canonical.path.startsWith(root.path + File.separator)
+                    }
+                    if (insideAppStorage && canonical.exists()) {
+                        removed = canonical.delete() || removed
+                    }
+                } catch (_: Throwable) {}
+            }
             listOf(
                 File(context.filesDir, "cloud_filters"),
                 File(context.cacheDir, "cloud_filters"),
+                File(context.cacheDir, "NosmaiCloudFilters"),
                 File(context.cacheDir, CACHE_DIR_NAME)
             ).forEach { dir ->
                 if (!dir.exists() || !dir.isDirectory) return@forEach
@@ -2228,18 +2455,43 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             }
             result.success(removed)
         } catch (t: Throwable) {
-            Log.e(TAG, "removeCloudFilter error", t)
+            NosmaiLog.e(TAG, "removeCloudFilter error", t)
             result.error("REMOVE_CLOUD_FILTER_ERROR", t.message, null)
         }
     }
 
-    private fun handleGetFilters(result: Result) {
+    private fun handleGetFilters(call: MethodCall, result: Result) {
         try {
+            updateFlutterAssetPaths(call)
             result.success(getNosmaiFilters())
         } catch (t: Throwable) {
             result.error("GET_FILTERS_ERROR", t.message, null)
         }
     }
+
+    private fun handleClearRenderSurface(result: Result) {
+        try {
+            try { NosmaiSDK.clearRenderSurface() } catch (_: Throwable) {}
+            
+            surface?.release()
+            surface = null
+            oesReadySurfaceTexture = null
+            oesReadyView = null
+            
+            surfaceReboundOnce = false
+            isSurfaceReady = false
+            pendingStartProcessing = false
+            cleanupInProgress = true
+            lastCleanupAtMs = System.currentTimeMillis()
+            Handler(Looper.getMainLooper()).postDelayed({ cleanupInProgress = false }, 700)
+            
+            result.success(true)
+        } catch (t: Throwable) {
+            NosmaiLog.e(TAG, "clearRenderSurface error", t)
+            result.success(false)
+        }
+    }
+
     // --- Photo Capture and Gallery Functions ---
     /**
      * Helper function to save captured photo to temporary file and build result map
@@ -2261,7 +2513,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 "imagePath" to tempFile.absolutePath
             )
         } catch (e: Throwable) {
-            Log.e(TAG, "Failed to save photo to temp file", e)
+            NosmaiLog.e(TAG, "Failed to save photo to temp file", e)
             hashMapOf(
                 "success" to true,
                 "width" to width,
@@ -2297,7 +2549,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                             }.start()
                             return
                         }
-                    } catch (e: Throwable) { Log.w(TAG, "TextureView capture failed", e) }
+                    } catch (e: Throwable) { NosmaiLog.w(TAG, "TextureView capture failed", e) }
                 }
                 val sv = findSurfaceView(pvLocal)
                 if (sv != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -2324,7 +2576,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                             }
                         }, Handler(Looper.getMainLooper()))
                         return
-                    } catch (e: Throwable) { Log.w(TAG, "SurfaceView PixelCopy failed", e) }
+                    } catch (e: Throwable) { NosmaiLog.w(TAG, "SurfaceView PixelCopy failed", e) }
                 }
                 val w = pendingSurfaceWidth ?: pvLocal.width.takeIf { it > 0 } ?: 720
                 val h = pendingSurfaceHeight ?: pvLocal.height.takeIf { it > 0 } ?: 1280
@@ -2361,14 +2613,14 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                         }
                     }, Handler(Looper.getMainLooper()))
                 } catch (e: Throwable) {
-                    Log.e(TAG, "PixelCopy error", e)
+                    NosmaiLog.e(TAG, "PixelCopy error", e)
                     captureUsingOpenGL(width, height, result)
                 }
             } else {
                 captureUsingOpenGL(width, height, result)
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "capturePhoto error", t)
+            NosmaiLog.e(TAG, "capturePhoto error", t)
             result.success(mapOf(
                 "success" to false,
                 "error" to "Failed to capture photo: ${t.message}"
@@ -2416,7 +2668,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 }
             }.start()
         } catch (t: Throwable) {
-            Log.e(TAG, "OpenGL capture error", t)
+            NosmaiLog.e(TAG, "OpenGL capture error", t)
             result.success(mapOf(
                 "success" to false,
                 "error" to "Failed to capture using OpenGL: ${t.message}"
@@ -2479,7 +2731,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 result.error("SAVE_FAILED", "Failed to save image to gallery", null)
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "saveImageToGallery error", t)
+            NosmaiLog.e(TAG, "saveImageToGallery error", t)
             result.error("SAVE_ERROR", "Error saving image: ${t.message}", null)
         }
     }
@@ -2515,7 +2767,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 result.error("SAVE_FAILED", "Failed to save video to gallery", null)
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "saveVideoToGallery error", t)
+            NosmaiLog.e(TAG, "saveVideoToGallery error", t)
             result.error("SAVE_ERROR", "Error saving video: ${t.message}", null)
         }
     }
@@ -2536,7 +2788,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 }
                 true
             } catch (e: IOException) {
-                Log.e(TAG, "Failed to save image", e)
+                NosmaiLog.e(TAG, "Failed to save image", e)
                 false
             }
         } else {
@@ -2566,7 +2818,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             
             true
         } catch (e: IOException) {
-            Log.e(TAG, "Failed to save image", e)
+            NosmaiLog.e(TAG, "Failed to save image", e)
             false
         }
     }
@@ -2589,7 +2841,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 }
                 true
             } catch (e: IOException) {
-                Log.e(TAG, "Failed to save video", e)
+                NosmaiLog.e(TAG, "Failed to save video", e)
                 false
             }
         } else {
@@ -2617,7 +2869,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             
             true
         } catch (e: IOException) {
-            Log.e(TAG, "Failed to save video", e)
+            NosmaiLog.e(TAG, "Failed to save video", e)
             false
         }
     }
@@ -2653,7 +2905,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                         } catch (_: Throwable) {}
                     }
                 } catch (e: Throwable) {
-                    Log.w(TAG, "Cleanup warning", e)
+                    NosmaiLog.w(TAG, "Cleanup warning", e)
                 }
             }
             
@@ -2667,15 +2919,15 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
     private fun handleDispose(result: Result) {
         try {
-            Log.d(TAG, "🗑️ handleDispose: Full plugin disposal")
+            NosmaiLog.d(TAG, "🗑️ handleDispose: Full plugin disposal")
             cleanupInProgress = true
 
             try {
                 // 1. Stop camera hardware first
                 stopCameraHelper(true)
-                Log.d(TAG, "   ✓ Camera stopped")
+                NosmaiLog.d(TAG, "   ✓ Camera stopped")
             } catch (e: Throwable) {
-                Log.w(TAG, "   ⚠️ Camera stop warning: ${e.message}")
+                NosmaiLog.w(TAG, "   ⚠️ Camera stop warning: ${e.message}")
             }
 
             try {
@@ -2683,10 +2935,10 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 if (isProcessingActive) {
                     NosmaiSDK.stopProcessing()
                     isProcessingActive = false
-                    Log.d(TAG, "   ✓ Processing stopped")
+                    NosmaiLog.d(TAG, "   ✓ Processing stopped")
                 }
             } catch (e: Throwable) {
-                Log.w(TAG, "   ⚠️ Stop processing warning: ${e.message}")
+                NosmaiLog.w(TAG, "   ⚠️ Stop processing warning: ${e.message}")
             }
 
             try {
@@ -2694,30 +2946,30 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 if (isRecording) {
                     NosmaiSDK.stopRecording(object : NosmaiSDK.RecordingCallback {
                         override fun onCompleted(outputPath: String?, success: Boolean, error: String?) {
-                            Log.d(TAG, "   ✓ Recording stopped during dispose")
+                            NosmaiLog.d(TAG, "   ✓ Recording stopped during dispose")
                         }
                     })
                     isRecording = false
                 }
             } catch (e: Throwable) {
-                Log.w(TAG, "   ⚠️ Stop recording warning: ${e.message}")
+                NosmaiLog.w(TAG, "   ⚠️ Stop recording warning: ${e.message}")
             }
 
             try {
                 // 4. Remove all filters and effects
                 NosmaiEffects.removeEffect()
                 NosmaiBeauty.removeAllBeautyFilters()
-                Log.d(TAG, "   ✓ Filters removed")
+                NosmaiLog.d(TAG, "   ✓ Filters removed")
             } catch (e: Throwable) {
-                Log.w(TAG, "   ⚠️ Filter removal warning: ${e.message}")
+                NosmaiLog.w(TAG, "   ⚠️ Filter removal warning: ${e.message}")
             }
 
             try {
                 // 5. Clear render surface
                 NosmaiSDK.clearRenderSurface()
-                Log.d(TAG, "   ✓ Render surface cleared")
+                NosmaiLog.d(TAG, "   ✓ Render surface cleared")
             } catch (e: Throwable) {
-                Log.w(TAG, "   ⚠️ Surface clear warning: ${e.message}")
+                NosmaiLog.w(TAG, "   ⚠️ Surface clear warning: ${e.message}")
             }
 
             try {
@@ -2726,19 +2978,19 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 surface = null
                 textureEntry?.release()
                 textureEntry = null
-                Log.d(TAG, "   ✓ Texture/Surface released")
+                NosmaiLog.d(TAG, "   ✓ Texture/Surface released")
             } catch (e: Throwable) {
-                Log.w(TAG, "   ⚠️ Texture release warning: ${e.message}")
+                NosmaiLog.w(TAG, "   ⚠️ Texture release warning: ${e.message}")
             }
 
             try {
                 // 7. Full SDK cleanup - this releases native resources
                 if (isSdkInitialized) {
                     NosmaiSDK.cleanup()
-                    Log.d(TAG, "   ✓ SDK cleanup completed")
+                    NosmaiLog.d(TAG, "   ✓ SDK cleanup completed")
                 }
             } catch (e: Throwable) {
-                Log.w(TAG, "   ⚠️ SDK cleanup warning: ${e.message}")
+                NosmaiLog.w(TAG, "   ⚠️ SDK cleanup warning: ${e.message}")
             }
 
             // 8. Reset all plugin state flags
@@ -2756,11 +3008,11 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             platformContainer = null
             switchOverlayView = null
 
-            Log.d(TAG, "✅ Full disposal complete")
+            NosmaiLog.d(TAG, "✅ Full disposal complete")
             result.success(null)
 
         } catch (t: Throwable) {
-            Log.e(TAG, "dispose error", t)
+            NosmaiLog.e(TAG, "dispose error", t)
             result.error("DISPOSE_ERROR", t.message, null)
         } finally {
             // Reset cleanup flag immediately - no delay needed for full disposal
@@ -2789,12 +3041,12 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         val pv = previewView ?: return
 
         if (usingPlatformView) {
-            Log.i(
+            NosmaiLog.i(
                 TAG,
                 "Attempting PlatformView start: sdk=$isSdkInitialized processing=$isProcessingActive camera=$isCameraRunning"
             )
             if (!isSdkInitialized) {
-                Log.i(TAG, "PlatformView start deferred until Nosmai SDK initializes")
+                NosmaiLog.i(TAG, "PlatformView start deferred until Nosmai SDK initializes")
                 Handler(Looper.getMainLooper()).postDelayed({
                     try { attemptDeferredStart() } catch (_: Throwable) {}
                 }, 100)
@@ -2811,7 +3063,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 try { pv.requestRenderUpdate() } catch (_: Throwable) {}
             } catch (e: Throwable) {
                 isProcessingActive = false
-                Log.e(TAG, "PlatformView deferred start error", e)
+                NosmaiLog.e(TAG, "PlatformView deferred start error", e)
             } finally {
                 pendingStartProcessing = false
             }
@@ -2824,7 +3076,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 cameraReadyNotified = false
                 ensureCameraPermissionThenStart()
             } catch (e: Throwable) {
-                Log.e(TAG, "attemptDeferredStart (texture) error", e)
+                NosmaiLog.e(TAG, "attemptDeferredStart (texture) error", e)
             } finally {
                 pendingStartProcessing = false
             }
@@ -2836,13 +3088,14 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             clearFilterCache()
             result.success(true)
         } catch (t: Throwable) {
-            Log.e(TAG, "Clear filter cache error", t)
+            NosmaiLog.e(TAG, "Clear filter cache error", t)
             result.error("CLEAR_CACHE_ERROR", t.message, null)
         }
     }
 
-    private fun handleValidateLocalFilters(result: Result) {
+    private fun handleValidateLocalFilters(call: MethodCall, result: Result) {
         try {
+            updateFlutterAssetPaths(call)
             val filters = getNosmaiFilters()
             val validations = filters.map { filter ->
                 val path = filter["path"]?.toString()
@@ -2870,7 +3123,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             }
             result.success(validations)
         } catch (t: Throwable) {
-            Log.e(TAG, "validateLocalFilters error", t)
+            NosmaiLog.e(TAG, "validateLocalFilters error", t)
             result.error("VALIDATE_FILTERS_ERROR", t.message, null)
         }
     }
@@ -2893,7 +3146,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to clear filter cache", e)
+            NosmaiLog.w(TAG, "Failed to clear filter cache", e)
         }
     }
     
@@ -2996,12 +3249,12 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                     }
                     result.success(null)
                 } catch (e: Throwable) {
-                    Log.e(TAG, "Failed to reinitialize preview", e)
+                    NosmaiLog.e(TAG, "Failed to reinitialize preview", e)
                     result.success(null)
                 }
             }, 100)
         } catch (t: Throwable) {
-            Log.e(TAG, "Reinitialize preview error", t)
+            NosmaiLog.e(TAG, "Reinitialize preview error", t)
             result.success(null)
         }
     }
@@ -3031,8 +3284,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             try {
                 context.assets.list("flutter_assets/${NOSMAI_FILTERS_PREFIX.trimEnd('/')}")
                     ?.forEach { entry ->
-                        if (entry.isNotBlank()) filterFolders.add(entry)
-                    }
+                        if (entry.isNotBlank()) filterFolders.add(entry)                    }
             } catch (e: Exception) {
                 Log.w(TAG, "Asset listing for nosmai_filters failed: ${e.message}")
             }
@@ -3087,7 +3339,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             }
 
         } catch (e: Exception) {
-            Log.e(TAG, "Error discovering Nosmai filters", e)
+            NosmaiLog.e(TAG, "Error discovering Nosmai filters", e)
         }
 
         return filters
@@ -3102,7 +3354,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             // Validate .nosmai file exists
             val nosmaiFile = ensureAssetCached(nosmaiPath)
             if (nosmaiFile == null || !nosmaiFile.exists()) {
-                Log.e(TAG, "Error: Missing .nosmai file for filter '$filterName'")
+                NosmaiLog.e(TAG, "Error: Missing .nosmai file for filter '$filterName'")
                 return null
             }
 
@@ -3134,7 +3386,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                     filterInfo["tags"] = tags
 
                 } catch (e: Exception) {
-                    Log.w(TAG, "Warning: Failed to parse manifest.json for filter '$filterName': ${e.message}")
+                    NosmaiLog.w(TAG, "Warning: Failed to parse manifest.json for filter '$filterName': ${e.message}")
                     // Use defaults
                     filterInfo["id"] = filterName
                     filterInfo["name"] = filterName
@@ -3142,7 +3394,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                     filterInfo["filterType"] = "effect"
                 }
             } else {
-                Log.w(TAG, "Warning: Missing manifest.json for filter '$filterName', using defaults")
+                NosmaiLog.w(TAG, "Warning: Missing manifest.json for filter '$filterName', using defaults")
                 // Use defaults
                 filterInfo["id"] = filterName
                 filterInfo["name"] = filterName
@@ -3169,14 +3421,14 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                     filterInfo["hasPreview"] = false
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "Warning: No preview image available for filter '$filterName'")
+                NosmaiLog.w(TAG, "Warning: No preview image available for filter '$filterName'")
                 filterInfo["hasPreview"] = false
             }
 
             return filterInfo
 
         } catch (e: Exception) {
-            Log.e(TAG, "Error loading filter '$filterName'", e)
+            NosmaiLog.e(TAG, "Error loading filter '$filterName'", e)
             return null
         }
     }
@@ -3203,6 +3455,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             filterInfo["fileSize"] = nosmaiFile.length().toInt()
             filterInfo["type"] = "local"
             filterInfo["isDownloaded"] = true
+            filterInfo["debug"] = true
 
             if (!previewBase64.isNullOrBlank()) {
                 filterInfo["previewImageBase64"] = previewBase64
@@ -3213,7 +3466,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
             filterInfo
         } catch (t: Throwable) {
-            Log.w(TAG, "Failed to load flat filter '$filterName': ${t.message}")
+            NosmaiLog.w(TAG, "Failed to load flat filter '$filterName': ${t.message}")
             null
         }
     }
@@ -3245,7 +3498,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             }
             outFile
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to cache asset: $assetPath", e)
+            NosmaiLog.w(TAG, "Failed to cache asset: $assetPath", e)
             null
         }
     }
@@ -3274,19 +3527,6 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             "background", "bg" -> "background"
             "beauty_effect", "beautyeffect", "beauty_effects", "beauty" -> "beauty_effect"
             else -> "effect"
-        }
-    }
-
-    private fun parseDebugFilterType(type: String?): NosmaiFilterInfo.Type? {
-        val normalized = type?.trim()?.lowercase()?.replace('-', '_') ?: return null
-        return when (normalized) {
-            "", "all" -> null
-            "filter" -> NosmaiFilterInfo.Type.FILTER
-            "effect" -> NosmaiFilterInfo.Type.EFFECT
-            "background", "bg" -> NosmaiFilterInfo.Type.BACKGROUND
-            "beauty_effect", "beautyeffect", "beauty" -> NosmaiFilterInfo.Type.BEAUTY_EFFECT
-            "unknown" -> NosmaiFilterInfo.Type.UNKNOWN
-            else -> NosmaiFilterInfo.Type.UNKNOWN
         }
     }
 
@@ -3385,18 +3625,12 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             }
         }
 
-        val manifestJson = readAssetText(ASSET_MANIFEST_PATH)
-        if (manifestJson != null) {
-            val manifest = JSONObject(manifestJson)
-            val keys = manifest.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                if (key.startsWith(FILTERS_PREFIX) && key.endsWith(".nosmai")) {
-                    val name = File(key).nameWithoutExtension
-                    if (name.equals(arg, ignoreCase = true)) {
-                        val cached = ensureAssetCached("flutter_assets/$key") ?: ensureAssetCached(key)
-                        if (cached != null && cached.exists()) return cached
-                    }
+        for (key in flutterAssetPaths) {
+            if (key.startsWith(FILTERS_PREFIX) && key.endsWith(".nosmai")) {
+                val name = File(key).nameWithoutExtension
+                if (name.equals(arg, ignoreCase = true)) {
+                    val cached = ensureAssetCached("flutter_assets/$key") ?: ensureAssetCached(key)
+                    if (cached != null && cached.exists()) return cached
                 }
             }
         }
@@ -3452,10 +3686,10 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             oesFirstFrameWatchdogGeneration++
             runOnMain {
                 try {
-                    Log.i(TAG, "Native camera ready; notifying Flutter")
+                    NosmaiLog.i(TAG, "Native camera ready; notifying Flutter")
                     channel.invokeMethod("onCameraReady", null)
                 } catch (t: Throwable) {
-                    Log.w(TAG, "Failed to notify Flutter camera ready", t)
+                    NosmaiLog.w(TAG, "Failed to notify Flutter camera ready", t)
                 }
             }
         }
@@ -3502,7 +3736,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 return@postDelayed
             }
 
-            Log.e(
+            NosmaiLog.e(
                 TAG,
                 "No processed OES frame within timeout; recovering with YUV camera input"
             )
@@ -3576,7 +3810,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         helper.setPreviewSizeCallback { width, height ->
             if (useOesCameraInput) {
                 val rotation = calculateFrameRotation(helper.sensorOrientation, helper.isFrontCamera)
-                Log.i(
+                NosmaiLog.i(
                     TAG,
                     "OES frame config: camera=${width}x$height, sensor=${helper.sensorOrientation}, front=${helper.isFrontCamera}, rotation=$rotation"
                 )
@@ -3595,7 +3829,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 if (useOesCameraInput) {
                     fallbackToYuvCamera(reason ?: "Camera2 OES error")
                 } else {
-                    Log.w(TAG, "Camera2 error: $reason")
+                    NosmaiLog.w(TAG, "Camera2 error: $reason")
                 }
             }
         }
@@ -3605,7 +3839,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         if (useOesCameraInput) {
             val st = currentOesSurfaceTexture(pv)
             if (st == null) {
-                Log.i(TAG, "Waiting for OES SurfaceTexture before camera start")
+                NosmaiLog.i(TAG, "Waiting for OES SurfaceTexture before camera start")
                 return false
             }
             helper.setInputMode(Camera2Helper.InputMode.OES)
@@ -3621,7 +3855,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
     private fun currentOesSurfaceTexture(pv: NosmaiPreviewView): SurfaceTexture? {
         if (oesReadyView !== null && oesReadyView !== pv) {
-            Log.i(TAG, "Clearing stale OES SurfaceTexture before camera start")
+            NosmaiLog.i(TAG, "Clearing stale OES SurfaceTexture before camera start")
             oesReadySurfaceTexture = null
             oesReadyView = null
         }
@@ -3646,13 +3880,13 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         val pv = previewView ?: return
         val existingHelper = camera2Helper
 
-        Log.i(
+        NosmaiLog.i(
             TAG,
             "startCamera requested: oes=$useOesCameraInput running=$isCameraRunning paused=$isCameraPaused existing=${existingHelper != null}"
         )
 
         if (useOesCameraInput && currentOesSurfaceTexture(pv) == null) {
-            Log.i(TAG, "Waiting for OES SurfaceTexture before camera helper creation")
+            NosmaiLog.i(TAG, "Waiting for OES SurfaceTexture before camera helper creation")
             return
         }
 
@@ -3675,7 +3909,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                         fallbackToYuvCamera("OES camera restart failed")
                     }
                 } catch (e: Throwable) {
-                    Log.w(TAG, "Camera restart warning: ${e.message}")
+                    NosmaiLog.w(TAG, "Camera restart warning: ${e.message}")
                     if (useOesCameraInput) fallbackToYuvCamera("OES camera restart exception")
                 }
                 return
@@ -3710,7 +3944,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             }
 
             val started = helper.startCamera()
-            Log.i(TAG, "Camera helper start result=$started")
+            NosmaiLog.i(TAG, "Camera helper start result=$started")
             isCameraRunning = started
             isCameraPaused = false
             if (started && useOesCameraInput) {
@@ -3765,7 +3999,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             }
 
             if (videoTrackIndex == -1) {
-                Log.e(TAG, "No video track found")
+                NosmaiLog.e(TAG, "No video track found")
                 return false
             }
 
@@ -3815,7 +4049,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
             return true
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to merge audio/video", e)
+            NosmaiLog.e(TAG, "Failed to merge audio/video", e)
             return false
         }
     }
@@ -3866,13 +4100,13 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                     )
                     paramsList.add(paramMap)
                 } catch (e: Exception) {
-                    Log.w(TAG, "Failed to parse parameter: ${e.message}", e)
+                    NosmaiLog.w(TAG, "Failed to parse parameter: ${e.message}", e)
                 }
             }
 
             result.success(paramsList)
         } catch (t: Throwable) {
-            Log.e(TAG, "getEffectParameters error", t)
+            NosmaiLog.e(TAG, "getEffectParameters error", t)
             result.error("EFFECT_PARAMETER_ERROR", "Failed to get effect parameters: ${t.message}", null)
         }
     }
@@ -3894,7 +4128,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 result.success(value.toDouble())
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "getEffectParameterValue error", t)
+            NosmaiLog.e(TAG, "getEffectParameterValue error", t)
             result.error("EFFECT_PARAMETER_ERROR", "Failed to get parameter value: ${t.message}", null)
         }
     }
@@ -3917,7 +4151,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             val success = NosmaiEffects.setEffectParameter(parameterName, value.toFloat())
             result.success(success)
         } catch (t: Throwable) {
-            Log.e(TAG, "setEffectParameter error", t)
+            NosmaiLog.e(TAG, "setEffectParameter error", t)
             result.error("EFFECT_PARAMETER_ERROR", "Failed to set parameter: ${t.message}", null)
         }
     }
@@ -3940,7 +4174,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             val success = NosmaiEffects.setEffectParameter(parameterName, value)
             result.success(success)
         } catch (t: Throwable) {
-            Log.e(TAG, "setEffectParameterString error", t)
+            NosmaiLog.e(TAG, "setEffectParameterString error", t)
             result.error("EFFECT_PARAMETER_ERROR", "Failed to set parameter string: ${t.message}", null)
         }
     }
@@ -3953,15 +4187,15 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                         startCamera()
                     }
                 } else {
-                    Log.e(TAG, "Camera permission denied")
+                    NosmaiLog.e(TAG, "Camera permission denied")
                 }
                 return true
             }
             REQ_AUDIO -> {
                 if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                    Log.i(TAG, "Audio permission granted")
+                    NosmaiLog.i(TAG, "Audio permission granted")
                 } else {
-                    Log.e(TAG, "Audio permission denied")
+                    NosmaiLog.e(TAG, "Audio permission denied")
                 }
                 return true
             }

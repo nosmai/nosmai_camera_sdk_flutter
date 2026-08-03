@@ -183,7 +183,9 @@ class _NosmaiCameraPreviewState extends State<NosmaiCameraPreview>
     try {
       if (!mounted) return;
 
-      debugPrint("App Resumed: Resuming camera preview...");
+      if (kDebugMode) {
+        debugPrint('App Resumed: Resuming camera preview...');
+      }
 
       if (defaultTargetPlatform == TargetPlatform.android) {
         final resumed = await _nosmaiFlutter.resumeCamera();
@@ -205,10 +207,14 @@ class _NosmaiCameraPreviewState extends State<NosmaiCameraPreview>
           _initError = null;
         });
       }
-      debugPrint("App Resumed: Camera is ready again.");
+      if (kDebugMode) {
+        debugPrint('App Resumed: Camera is ready again.');
+      }
       widget.onInitialized?.call();
     } catch (e) {
-      debugPrint('Error on resuming camera: $e');
+      if (kDebugMode) {
+        debugPrint('Error on resuming camera: $e');
+      }
       if (mounted) {
         setState(() {
           _initError = "Failed to resume camera. Please try again.";
