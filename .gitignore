@@ -32,3 +32,6 @@ build/
 /android/libs/*.aar
 /example/android/app/libs/*.aar
 /ios/Framework/
+
+# Local backup of the previous vendored framework — do not commit
+ios/Framework/nosmai.xcframework.bak/

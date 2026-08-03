@@ -67,10 +67,32 @@ android {
     }
 
     dependencies {
-        // The consuming application supplies the proprietary native SDK.
-        // compileOnly keeps the AAR out of the pub.dev package and prevents
-        // duplicate native classes when the app adds it at runtime.
-        compileOnly(name: 'nosmai-release', ext: 'aar')
+        // AUTO-SELECT the SDK binding so this plugin works BOTH when dev-linked
+        // against the SDK source module and when consumed by a host app.
+        //
+        // - ':nosmai' present (this plugin's own example/android/settings.gradle
+        //   includes it): source-link, so SDK source edits apply without
+        //   rebuilding/copying nosmai-release.aar.
+        // - ':nosmai' absent (a host app such as tikshot, which depends on this
+        //   repo by path and has no SDK module): fall back to the prebuilt
+        //   libs/nosmai-release.aar via the flatDir repository below.
+        //
+        // Hardcoding project(':nosmai') broke any host app that consumes this
+        // repo directly ("Project with path ':nosmai' could not be found").
+        //
+        // The fallback is compileOnly, matching bridge_v2/android/build.gradle.
+        // A host app that has no ':nosmai' module supplies the SDK itself (tikshot
+        // does: android/app/build.gradle.kts uses
+        // implementation(files("libs/nosmai-release.aar"))). Using `implementation`
+        // here PACKAGED a second 62MB copy of the same AAR into the APK, so two
+        // different libnosmai.so files competed and .so resolution became
+        // build-order dependent. compileOnly keeps this an API-surface-only
+        // dependency and lets the host app remain the single runtime owner.
+        if (findProject(':nosmai') != null) {
+            compileOnly project(':nosmai')
+        } else {
+            compileOnly(name: 'nosmai-release', ext: 'aar')
+        }
 
         // Test dependencies
         testImplementation("org.jetbrains.kotlin:kotlin-test")

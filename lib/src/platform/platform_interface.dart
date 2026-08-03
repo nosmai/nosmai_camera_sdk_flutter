@@ -280,6 +280,22 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
     throw UnimplementedError('applySkinWhitening() has not been implemented.');
   }
 
+  Future<void> applyMakeupBlendLevel(String filterName, double level) {
+    throw UnimplementedError(
+        'applyMakeupBlendLevel() has not been implemented.');
+  }
+
+  Future<void> resetHSBFilter() {
+    throw UnimplementedError('resetHSBFilter() has not been implemented.');
+  }
+
+  // Legacy per-axis morph setters (setFaceSlimLevel / setEyeSizeLevel /
+  // setNoseSlimLevel) were removed — they drove a legacy filter that was never
+  // initialized. setReshape is the single morph API; see NosmaiReshapeType.
+  Future<void> setReshape(int type, double value) {
+    throw UnimplementedError('setReshape() has not been implemented.');
+  }
+
   Future<void> applySharpening(double level) {
     throw UnimplementedError('applySharpening() has not been implemented.');
   }
@@ -376,24 +392,6 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
   Future<bool> setEffectParameterString(String parameterName, String value) {
     throw UnimplementedError(
         'setEffectParameterString() has not been implemented.');
-  }
-
-  // Android Texture-based preview helpers (no-ops on iOS)
-  /// Create a native SurfaceTexture and return its textureId (Android only)
-  Future<int?> createPreviewTexture({double? width, double? height}) {
-    throw UnimplementedError(
-        'createPreviewTexture() has not been implemented.');
-  }
-
-  /// Bind the Surface from the given textureId to the SDK renderer (Android only)
-  Future<bool> setRenderSurface(int textureId,
-      {required double width, required double height}) {
-    throw UnimplementedError('setRenderSurface() has not been implemented.');
-  }
-
-  /// Clear the current render surface and release the texture (Android only)
-  Future<void> clearRenderSurface(int textureId) {
-    throw UnimplementedError('clearRenderSurface() has not been implemented.');
   }
 
   // Background Segmentation Methods
@@ -550,21 +548,9 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
   }
 
   // Face Morphing Methods
-
-  /// Set face slim level (0.0 - 1.0)
-  Future<void> setFaceSlimLevel(double level) {
-    throw UnimplementedError('setFaceSlimLevel() has not been implemented.');
-  }
-
-  /// Set eye size level (0.0 - 1.0)
-  Future<void> setEyeSizeLevel(double level) {
-    throw UnimplementedError('setEyeSizeLevel() has not been implemented.');
-  }
-
-  /// Set nose slim level (0.0 - 1.0)
-  Future<void> setNoseSlimLevel(double level) {
-    throw UnimplementedError('setNoseSlimLevel() has not been implemented.');
-  }
+  //
+  // The per-axis setters were removed — see the migration note on
+  // NosmaiApi.setReshape. Use setReshape(NosmaiReshapeType.x, signedValue).
 
   /// Remove all face morphing effects
   Future<void> removeAllMorphing() {

@@ -11,6 +11,59 @@ import '../types/models.dart';
 import '../types/errors.dart';
 import '../platform/platform_interface.dart';
 
+/// Face reshape types for [NosmaiFlutter.setReshape]. The int values MUST match
+/// the native RESHAPE_* constants (NosmaiFilterEngine.java 397-406) exactly.
+/// Each has a suggested max magnitude ([maxAbs]) matching the research demo's
+/// per-slider range; reshape values are SIGNED ([-maxAbs .. +maxAbs], 0 = neutral).
+class NosmaiReshapeType {
+  NosmaiReshapeType._();
+
+  static const int lip = 0;
+  static const int faceSlim = 1;
+  static const int eye = 2;
+  static const int nose = 3;
+  static const int chin = 4;
+  static const int brow = 5; // eyebrow position
+  static const int browThick = 6; // eyebrow thickness
+  static const int jaw = 7;
+  static const int mouthWidth = 8; // "lips length"
+  static const int forehead = 9;
+
+  /// Per-type max magnitude from the demo's reshape sliders (used to scale a
+  /// normalized [-1..1] UI slider to the native range).
+  static const Map<int, double> maxAbs = {
+    lip: 1.0,
+    faceSlim: 1.0,
+    eye: 1.3,
+    nose: 0.5,
+    chin: 0.85,
+    brow: 1.0,
+    browThick: 1.0,
+    jaw: 1.0,
+    mouthWidth: 0.7,
+    forehead: 1.0,
+  };
+
+  /// Human-readable labels (demo order).
+  static const Map<int, String> labels = {
+    lip: 'Lip size',
+    faceSlim: 'Face slim',
+    eye: 'Eye size',
+    nose: 'Nose size',
+    chin: 'Chin',
+    brow: 'Eyebrow position',
+    browThick: 'Eyebrow thickness',
+    jaw: 'Jaw width',
+    mouthWidth: 'Lips length',
+    forehead: 'Forehead height',
+  };
+
+  /// All types in demo/UI order.
+  static const List<int> all = [
+    lip, faceSlim, eye, nose, chin, brow, browThick, jaw, mouthWidth, forehead,
+  ];
+}
+
 /// Main NosmaiFlutter class that provides the public API
 class NosmaiFlutter {
   /// Private constructor to prevent direct instantiation
@@ -1056,6 +1109,49 @@ class NosmaiFlutter {
     await NosmaiFlutterPlatform.instance.applySkinWhitening(level);
   }
 
+  /// Set the blend level for a named makeup or skin layer by name.
+  ///
+  /// [filterName] is case-insensitive and accepts either the bare name or the
+  /// `…Filter` suffix. The same seven layers resolve on both platforms:
+  /// `lipstick`, `blusher`, `eyeshadow`, `eyebrow`, `eyelash`, `smoothing`
+  /// (`skinsmoothing`), `whitening` (`skinwhitening`). Anything else errors.
+  ///
+  /// [level] is 0.0–1.0. Values above 1.0 are read as a 0–100 percentage, so
+  /// `8.0` means 8%. Prefer the typed setters ([applyLipstick],
+  /// [applyEyeshadow], …) — they take an explicit 0.0–1.0 intensity and are
+  /// harder to get wrong than this string-keyed entry point.
+  Future<void> applyMakeupBlendLevel(String filterName, double level) async {
+    _checkInitialized();
+    await NosmaiFlutterPlatform.instance
+        .applyMakeupBlendLevel(filterName, level);
+  }
+
+  /// Reset hue/saturation/brightness back to neutral
+  Future<void> resetHSBFilter() async {
+    _checkInitialized();
+    await NosmaiFlutterPlatform.instance.resetHSBFilter();
+  }
+
+  /// Apply a typed face reshape via the proper NosmaiBeauty.setReshape API.
+  ///
+  /// [type] is one of [NosmaiReshapeType] (0..9). [value] is SIGNED and per-type
+  /// ranged (the demo drives each slider [-maxAbs..+maxAbs], e.g. Eye ±1.3, Nose
+  /// ±0.5, Chin ±0.85); the native side clamps, so pass the raw slider value.
+  /// 0 = neutral. This is the full reshape set incl. eyebrows, mouth width,
+  /// forehead — distinct from the narrow single-axis helpers above.
+  Future<void> setReshape(int type, double value) async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance.setReshape(type, value);
+    } on PlatformException catch (e) {
+      throw NosmaiError.general(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to set reshape',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
   /// Apply brightness filter
   Future<void> applyBrightnessFilter(double brightness) async {
     _checkInitialized();
@@ -1738,73 +1834,26 @@ class NosmaiFlutter {
     }
   }
 
-  // Face Morphing Methods
-
-  /// Set face slim level
-  ///
-  /// [level] - 0.0 (none) to 1.0 (maximum slimming)
-  ///
-  /// Example:
-  /// ```dart
-  /// await nosmai.setFaceSlimLevel(0.3);
-  /// ```
-  Future<void> setFaceSlimLevel(double level) async {
-    _checkInitialized();
-    try {
-      await NosmaiFlutterPlatform.instance
-          .setFaceSlimLevel(level.clamp(0.0, 1.0));
-    } on PlatformException catch (e) {
-      throw NosmaiError.general(
-        type: _parseErrorType(e.code),
-        message: e.message ?? 'Failed to set face slim level',
-        details: e.details?.toString(),
-      );
-    }
-  }
-
-  /// Set eye size level
-  ///
-  /// [level] - 0.0 (normal) to 1.0 (maximum enlargement)
-  ///
-  /// Example:
-  /// ```dart
-  /// await nosmai.setEyeSizeLevel(0.4);
-  /// ```
-  Future<void> setEyeSizeLevel(double level) async {
-    _checkInitialized();
-    try {
-      await NosmaiFlutterPlatform.instance
-          .setEyeSizeLevel(level.clamp(0.0, 1.0));
-    } on PlatformException catch (e) {
-      throw NosmaiError.general(
-        type: _parseErrorType(e.code),
-        message: e.message ?? 'Failed to set eye size level',
-        details: e.details?.toString(),
-      );
-    }
-  }
-
-  /// Set nose slim level
-  ///
-  /// [level] - 0.0 (none) to 1.0 (maximum slimming)
-  ///
-  /// Example:
-  /// ```dart
-  /// await nosmai.setNoseSlimLevel(0.2);
-  /// ```
-  Future<void> setNoseSlimLevel(double level) async {
-    _checkInitialized();
-    try {
-      await NosmaiFlutterPlatform.instance
-          .setNoseSlimLevel(level.clamp(0.0, 1.0));
-    } on PlatformException catch (e) {
-      throw NosmaiError.general(
-        type: _parseErrorType(e.code),
-        message: e.message ?? 'Failed to set nose slim level',
-        details: e.details?.toString(),
-      );
-    }
-  }
+  // ── Face morphing ──
+  //
+  // The per-axis setters (setFaceSlimLevel / setEyeSizeLevel / setNoseSlimLevel)
+  // were REMOVED. They drove a separate legacy morph filter, not the mesh-warp
+  // reshape the SDK actually renders:
+  //   - Android routed them to NosmaiWrapper.sFaceReshapeFilter, which is only
+  //     created by initializeBeautyFilters() — a method NOTHING in the SDK ever
+  //     called. They logged "Face reshape filter not initialized" and returned,
+  //     so they were already inert at runtime.
+  //   - They covered 3 axes; the mesh-warp reshape covers 10.
+  //
+  // Use [setReshape] instead — it drives the real FaceMeshWarpFilter and is the
+  // single morph API on both platforms:
+  //   setFaceSlimLevel(v)  ->  setReshape(NosmaiReshapeType.faceSlim, v)
+  //   setEyeSizeLevel(v)   ->  setReshape(NosmaiReshapeType.eye, v)
+  //   setNoseSlimLevel(v)  ->  setReshape(NosmaiReshapeType.nose, v)
+  //
+  // Note the value ranges differ: the old setters took 0.0..1.0, while reshape
+  // values are SIGNED and per-type (see NosmaiReshapeType.maxAbs) so an axis can
+  // be pushed in both directions. Clear everything with [removeAllMorphing].
 
   /// Remove all face morphing effects
   ///
