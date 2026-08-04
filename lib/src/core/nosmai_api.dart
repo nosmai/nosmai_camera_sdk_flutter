@@ -797,6 +797,30 @@ class NosmaiFlutter {
   /// rapid switching that could cause crashes.
   ///
   /// Returns true if camera switch was performed, false if ignored.
+  /// Overrides the horizontal display mirror.
+  ///
+  /// The default is [NosmaiMirrorMode.auto]: the preview mirrors on the front
+  /// camera and not on the back. That is applied at draw time inside the SDK,
+  /// so it is correct without any call from you and survives a camera switch —
+  /// you do NOT need to re-apply it in a switch handler.
+  ///
+  /// Pass [NosmaiMirrorMode.on] or [NosmaiMirrorMode.off] only for a deliberate
+  /// user-facing mirror toggle. This affects the DISPLAY ONLY; camera facing is
+  /// untouched, so face landmarks and the segmentation mask stay aligned with
+  /// the real camera and AR effects do not drift.
+  Future<void> setMirrorOverride(NosmaiMirrorMode mode) async {
+    _checkInitialized();
+    try {
+      await NosmaiFlutterPlatform.instance.setMirrorOverride(mode.value);
+    } on PlatformException catch (e) {
+      throw NosmaiError.camera(
+        type: _parseErrorType(e.code),
+        message: e.message ?? 'Failed to set mirror override',
+        details: e.details?.toString(),
+      );
+    }
+  }
+
   Future<bool> switchCamera() async {
     const throttleDuration = Duration(milliseconds: 500);
     _checkInitialized();

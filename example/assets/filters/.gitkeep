@@ -1,0 +1,2 @@
+Drop .nosmai effect packages here. The example discovers them at runtime via
+getDebugFilters(), so adding one needs no code change.

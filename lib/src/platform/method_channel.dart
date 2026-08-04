@@ -282,6 +282,17 @@ class MethodChannelNosmaiFlutter extends NosmaiFlutterPlatform {
   }
 
   @override
+  Future<void> setMirrorOverride(int value) async {
+    try {
+      await methodChannel.invokeMethod<void>('setMirrorOverride', {
+        'value': value,
+      });
+    } catch (_) {
+      rethrow;
+    }
+  }
+
+  @override
   Future<void> removeAllFilters() async {
     try {
       await methodChannel.invokeMethod('removeAllFilters');

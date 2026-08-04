@@ -468,6 +468,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             "pauseCamera" -> handlePauseCamera(result)
             "resumeCamera" -> handleResumeCamera(result)
             "switchCamera" -> handleSwitchCamera(result)
+            "setMirrorOverride" -> handleSetMirrorOverride(call, result)
             "detachCameraView" -> handleDetachCameraView(result)
             "setPreviewView" -> result.success(null)
             "setFlashMode" -> handleSetFlashMode(call, result)
@@ -890,13 +891,6 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 root.addView(pv, lp)
                 pv.alpha = 0f
             }
-            try {
-                if (!isSwitchingCamera && pendingMirrorForNextFrame == null) {
-                    NosmaiSDK.setMirrorX(isFrontCamera)
-                } else {
-                    pendingMirrorForNextFrame = isFrontCamera
-                }
-            } catch (_: Throwable) {}
 
             try {
                 pv.initializePipeline()
@@ -921,11 +915,6 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             val h = pendingSurfaceHeight
             if (surface != null && w != null && h != null) {
                 NosmaiSDK.setRenderSurface(surface!!, w, h)
-                if (!isSwitchingCamera && pendingMirrorForNextFrame == null) {
-                    NosmaiSDK.setMirrorX(isFrontCamera)
-                } else {
-                    pendingMirrorForNextFrame = isFrontCamera
-                }
                 pendingSurfaceWidth = null
                 pendingSurfaceHeight = null
                 isSurfaceReady = true
@@ -947,17 +936,41 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     @Volatile private var isSwitchingCamera: Boolean = false
     private var lastSwitchAtMs: Long = 0L
     private var isProcessingActive: Boolean = false
-    @Volatile private var suppressPreviewUntilMirrored: Boolean = false
-    @Volatile private var pendingMirrorForNextFrame: Boolean? = null
+    // Set while a camera switch is in flight: the switch overlay covers the
+    // preview and frames are dropped until the first frame of the new camera
+    // arrives, which hides the visible tear during the swap. Nothing to do with
+    // mirroring any more — the SDK derives that from facing at draw time.
+    @Volatile private var coverPreviewUntilFirstFrame: Boolean = false
+
+    /**
+     * Override the display mirror. -1 auto (follow camera facing), 0 off, 1 on.
+     *
+     * AUTO is the default and is what almost every app wants: the preview
+     * mirrors on the front camera and not on the back, and that survives a
+     * camera switch with no re-application. Use 0/1 only for a deliberate
+     * user-facing toggle. Display only — camera facing is untouched, so face
+     * landmarks and the segmentation mask stay aligned with the real camera.
+     */
+    private fun handleSetMirrorOverride(call: MethodCall, result: Result) {
+        try {
+            val value = call.argument<Int>("value") ?: -1
+            NosmaiSDK.setMirrorOverride(value)
+            result.success(null)
+        } catch (t: Throwable) {
+            NosmaiLog.e(TAG, "setMirrorOverride error", t)
+            result.error("MIRROR_ERROR", t.message, null)
+        }
+    }
 
     private fun handleConfigureCamera(call: MethodCall, result: Result) {
         try {
             val pos = call.argument<String>("position") ?: "front"
             isFrontCamera = (pos == "front")
             NosmaiLog.d(TAG, "ConfigureCamera: position=$pos, isFrontCamera=$isFrontCamera")
+            // setCameraFacing alone is enough: the SDK derives the display
+            // mirror from it. Do NOT also force a mirror override here — that
+            // would pin the preview and break a user-facing mirror toggle.
             try { NosmaiSDK.setCameraFacing(isFrontCamera) } catch (_: Throwable) {}
-            try { NosmaiSDK.setMirrorX(isFrontCamera) } catch (_: Throwable) {}
-            NosmaiLog.d(TAG, "SetMirrorX called with: $isFrontCamera")
             result.success(null)
         } catch (t: Throwable) {
             NosmaiLog.e(TAG, "configureCamera error", t)
@@ -1032,7 +1045,6 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
             cameraReadyNotified = false
             pendingStartProcessing = false
             try { NosmaiSDK.setCameraFacing(isFrontCamera) } catch (_: Throwable) {}
-            try { NosmaiSDK.setMirrorX(isFrontCamera) } catch (_: Throwable) {}
 
 
             ensureCameraPermissionThenStart()
@@ -1253,7 +1265,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 return
             }
             isSwitchingCamera = true
-            suppressPreviewUntilMirrored = true
+            coverPreviewUntilFirstFrame = true
             runOnMain {
                 try {
                     switchOverlayView?.let { ov ->
@@ -1281,9 +1293,8 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
                     surfaceReboundOnce = false
 
-                    try { 
+                    try {
                         NosmaiSDK.setCameraFacing(isFrontCamera)
-                        pendingMirrorForNextFrame = isFrontCamera
                     } catch (_: Throwable) {}
 
                     Handler(Looper.getMainLooper()).postDelayed({
@@ -2932,7 +2943,6 @@ private fun parseDebugFilterType(type: String?): NosmaiFilterInfo.Type? {
                 isProcessingActive = true
                 cameraReadyNotified = false
                 try { NosmaiSDK.setCameraFacing(isFrontCamera) } catch (_: Throwable) {}
-                try { NosmaiSDK.setMirrorX(isFrontCamera) } catch (_: Throwable) {}
                 ensureCameraPermissionThenStart()
                 try { pv.requestRenderUpdate() } catch (_: Throwable) {}
             } catch (e: Throwable) {
@@ -3063,7 +3073,6 @@ private fun parseDebugFilterType(type: String?): NosmaiFilterInfo.Type? {
                                 isProcessingActive = true
                             }
                             try { NosmaiSDK.setCameraFacing(isFrontCamera) } catch (_: Throwable) {}
-                            try { NosmaiSDK.setMirrorX(isFrontCamera) } catch (_: Throwable) {}
                             ensureCameraPermissionThenStart()
                             try { latest.requestRenderUpdate() } catch (_: Throwable) {}
                         }
@@ -3104,11 +3113,6 @@ private fun parseDebugFilterType(type: String?): NosmaiFilterInfo.Type? {
                             val w = pendingSurfaceWidth ?: 720
                             val h = pendingSurfaceHeight ?: 1280
                             NosmaiSDK.setRenderSurface(s, w, h)
-                            if (!isSwitchingCamera && pendingMirrorForNextFrame == null) {
-                                NosmaiSDK.setMirrorX(isFrontCamera)
-                            } else {
-                                pendingMirrorForNextFrame = isFrontCamera
-                            }
                             surfaceReboundOnce = false
                             isSurfaceReady = true
                             if (pendingStartProcessing && !isProcessingActive && previewView != null) {
@@ -3535,17 +3539,12 @@ private fun parseDebugFilterType(type: String?): NosmaiFilterInfo.Type? {
             }
         }
 
-        val mirror = pendingMirrorForNextFrame
-        if (mirror != null) {
-            try { NosmaiSDK.setMirrorX(mirror) } catch (_: Throwable) {}
-            pendingMirrorForNextFrame = null
-        }
-
-        if (!suppressPreviewUntilMirrored && mirror == null) {
+        // First frame of the new camera has landed — drop the switch overlay.
+        if (!coverPreviewUntilFirstFrame) {
             return
         }
 
-        suppressPreviewUntilMirrored = false
+        coverPreviewUntilFirstFrame = false
         runOnMain {
             try {
                 switchOverlayView?.let { ov ->
@@ -3598,7 +3597,7 @@ private fun parseDebugFilterType(type: String?): NosmaiFilterInfo.Type? {
                 handleFirstVisibleCameraFrame()
 
                 if (usingPlatformView) {
-                    if (suppressPreviewUntilMirrored) {
+                    if (coverPreviewUntilFirstFrame) {
                         return
                     }
                     pv.processYuvFrame(
@@ -3618,14 +3617,11 @@ private fun parseDebugFilterType(type: String?): NosmaiFilterInfo.Type? {
                     try {
                         textureEntry?.surfaceTexture()?.setDefaultBufferSize(width, height)
                         NosmaiSDK.setRenderSurface(s, width, height)
-                        if (pendingMirrorForNextFrame == null) {
-                            NosmaiSDK.setMirrorX(isFrontCamera)
-                        }
                         surfaceReboundOnce = true
                     } catch (_: Throwable) {}
                 }
 
-                if (suppressPreviewUntilMirrored) {
+                if (coverPreviewUntilFirstFrame) {
                     return
                 }
 
@@ -3648,6 +3644,10 @@ private fun parseDebugFilterType(type: String?): NosmaiFilterInfo.Type? {
         helper.setTargetDimensions(1280, 720)
 
         helper.setFacing(isFrontCamera)
+        // Re-assert facing whenever the camera helper is configured. A switch
+        // tears the pipeline down and rebuilds it, so this keeps the engine's
+        // flag true of the pipeline that actually ends up running. Idempotent.
+        try { NosmaiSDK.setCameraFacing(isFrontCamera) } catch (_: Throwable) {}
         helper.setPreviewSizeCallback { width, height ->
             if (useOesCameraInput) {
                 val rotation = calculateFrameRotation(helper.sensorOrientation, helper.isFrontCamera)

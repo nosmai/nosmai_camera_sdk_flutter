@@ -27,6 +27,12 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
   // SDK instance
   final NosmaiFlutter _nosmai = NosmaiFlutter.instance;
 
+  NosmaiMirrorMode _mirrorMode = NosmaiMirrorMode.auto;
+
+  /// Effects discovered from assets/filters/.
+  List<NosmaiFilter> _effects = [];
+  String? _activeEffectPath;
+
   // Camera state
   bool _isRecording = false;
   bool _isFrontCamera = true;
@@ -96,6 +102,34 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
   void initState() {
     super.initState();
     _setupAnimationControllers();
+    _loadEffects();
+  }
+
+  /// Loads the loose .nosmai packages bundled under assets/filters/.
+  Future<void> _loadEffects() async {
+    try {
+      final effects = await _nosmai.getDebugFilters();
+      if (!mounted) return;
+      setState(() => _effects = effects);
+    } catch (e) {
+      debugPrint('Failed to load effects: $e');
+    }
+  }
+
+  /// Applies an effect, or clears it when [path] is null.
+  Future<void> _applyEffect(String? path) async {
+    try {
+      if (path == null) {
+        await _nosmai.clearAREffect();
+        await _nosmai.clearFilter();
+      } else {
+        await _nosmai.applyEffect(path);
+      }
+      if (!mounted) return;
+      setState(() => _activeEffectPath = path);
+    } catch (e) {
+      debugPrint('applyEffect failed: $e');
+    }
   }
 
   /// Setup animation controllers
@@ -176,6 +210,32 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
       }
     } catch (e) {
       debugPrint('Photo capture error: $e');
+    }
+  }
+
+  /// Cycles the mirror override: AUTO -> ON -> OFF.
+  ///
+  /// AUTO needs no call — the SDK mirrors the front camera and leaves the back
+  /// as-shot. ON/OFF are for a deliberate user-facing toggle.
+  Future<void> _cycleMirrorMode() async {
+    const order = [
+      NosmaiMirrorMode.auto,
+      NosmaiMirrorMode.on,
+      NosmaiMirrorMode.off,
+    ];
+    final next = order[(order.indexOf(_mirrorMode) + 1) % order.length];
+    try {
+      await _nosmai.setMirrorOverride(next);
+      if (!mounted) return;
+      setState(() => _mirrorMode = next);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Mirror: ${next.name.toUpperCase()}'),
+          duration: const Duration(milliseconds: 900),
+        ),
+      );
+    } catch (e) {
+      debugPrint('setMirrorOverride failed: $e');
     }
   }
 
@@ -539,6 +599,13 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                           ),
                           const SizedBox(width: 12),
                           _buildIconButton(
+                            icon: _mirrorMode == NosmaiMirrorMode.auto
+                                ? Icons.flip_rounded
+                                : Icons.flip_outlined,
+                            onTap: _cycleMirrorMode,
+                          ),
+                          const SizedBox(width: 12),
+                          _buildIconButton(
                             icon: Icons.refresh_rounded,
                             onTap: _resetAllFilters,
                           ),
@@ -550,6 +617,51 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
               ),
             ),
           ),
+
+          // Effect selector
+          if (_effects.isNotEmpty)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 170,
+              child: SizedBox(
+                height: 44,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  itemCount: _effects.length + 1,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (context, i) {
+                    final isNone = i == 0;
+                    final effect = isNone ? null : _effects[i - 1];
+                    final selected = isNone
+                        ? _activeEffectPath == null
+                        : _activeEffectPath == effect!.path;
+                    return GestureDetector(
+                      onTap: () => _applyEffect(effect?.path),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? Colors.white.withValues(alpha: 0.9)
+                              : Colors.black.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(22),
+                        ),
+                        child: Text(
+                          isNone ? 'None' : effect!.displayName,
+                          style: TextStyle(
+                            color: selected ? Colors.black : Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
 
           // Bottom Controls
           Positioned(

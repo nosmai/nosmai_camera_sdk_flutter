@@ -318,6 +318,12 @@
   else if ([@"switchCamera" isEqualToString:method]) {
     [self handleSwitchCamera:call result:result];
   }
+  else if ([@"setMirrorOverride" isEqualToString:method]) {
+    NSNumber *value = call.arguments[@"value"];
+    NSInteger override = (value != nil) ? value.integerValue : -1;
+    [[NosmaiSDK sharedInstance] setMirrorOverride:override];
+    result(nil);
+  }
   else if ([@"removeAllFilters" isEqualToString:method]) {
     [self handleRemoveAllFilters:call result:result];
   }

@@ -35,3 +35,8 @@ build/
 
 # Local backup of the previous vendored framework — do not commit
 ios/Framework/nosmai.xcframework.bak/
+
+# Effect packages are licensed per application and are not shipped with the
+# example. Drop your own .nosmai files into example/assets/filters/ — they are
+# discovered at runtime, so no code change is needed.
+example/assets/filters/*.nosmai

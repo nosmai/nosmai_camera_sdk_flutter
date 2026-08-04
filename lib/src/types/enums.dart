@@ -6,6 +6,27 @@ library;
 /// Camera position enumeration
 enum NosmaiCameraPosition { front, back }
 
+/// Controls the horizontal mirroring of the camera preview.
+///
+/// [auto] is the default and is almost always what you want: the SDK mirrors
+/// the front camera and leaves the back camera as-shot, decided at draw time so
+/// it stays correct across camera switches without any call from the app.
+enum NosmaiMirrorMode {
+  /// Follow the camera facing: front mirrors, back does not.
+  auto(-1),
+
+  /// Never mirror, whichever camera is running.
+  off(0),
+
+  /// Always mirror, whichever camera is running.
+  on(1);
+
+  const NosmaiMirrorMode(this.value);
+
+  /// Wire value passed to the platform channel.
+  final int value;
+}
+
 /// Filter types supported by Nosmai SDK
 enum NosmaiFilterType {
   local, // Custom .nosmai effect packages

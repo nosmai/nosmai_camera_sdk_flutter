@@ -57,6 +57,11 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # Loose .nosmai effects for testing. getDebugFilters() discovers whatever is
+  # here, so adding one is a drag-and-drop rather than a code change.
+  assets:
+    - assets/filters/
+
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
 

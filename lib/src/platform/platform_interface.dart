@@ -51,6 +51,10 @@ abstract class NosmaiFlutterPlatform extends PlatformInterface {
     throw UnimplementedError('switchCamera() has not been implemented.');
   }
 
+  Future<void> setMirrorOverride(int value) {
+    throw UnimplementedError('setMirrorOverride() has not been implemented.');
+  }
+
   /// Remove all applied filters (AR effects + regular filters)
   Future<void> removeAllFilters() {
     throw UnimplementedError('removeAllFilters() has not been implemented.');
