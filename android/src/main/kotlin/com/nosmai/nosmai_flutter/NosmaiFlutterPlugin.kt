@@ -24,6 +24,7 @@ import io.flutter.plugin.common.PluginRegistry
 import io.flutter.view.TextureRegistry
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.core.app.ActivityCompat
@@ -51,6 +52,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 import com.nosmai.effect.api.NosmaiSDK
 import com.nosmai.effect.api.NosmaiBeauty
@@ -81,7 +84,10 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     private var isSurfaceReady: Boolean = false
     private var pendingStartProcessing: Boolean = false
 
-    private var previewView: NosmaiPreviewView? = null
+    // Read by the OES watchdog callback on main while the GL/camera threads can
+    // reassign it (view recreate, reinitialize). Non-volatile made the watchdog's
+    // `sourceView !== previewView` guard read a stale reference.
+    @Volatile private var previewView: NosmaiPreviewView? = null
     private var platformContainer: android.widget.FrameLayout? = null
     private var switchOverlayView: android.view.View? = null
     private var camera2Helper: Camera2Helper? = null
@@ -93,15 +99,31 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     private var isCameraPaused: Boolean = false  // New flag for pause/resume
     private var isCameraStarting: Boolean = false
     private var isCameraRunning: Boolean = false
-    private var cameraReadyNotified: Boolean = false
+    // Set from the GL thread (handleFirstVisibleCameraFrame via the OES frame
+    // callback) and the camera background thread, read on main by the watchdog.
+    // A plain Boolean here raced with the watchdog's guard.
+    private val cameraReadyNotified = AtomicBoolean(false)
     private var oesModeDecided: Boolean = false
     private var useOesCameraInput: Boolean = false
     private var oesReadySurfaceTexture: SurfaceTexture? = null
     private var oesReadyView: NosmaiPreviewView? = null
     private var oesListenersBoundView: NosmaiPreviewView? = null
-    private var oesFirstFrameWatchdogGeneration: Long = 0
+    // Bumped from main (arm / stopCameraHelper) AND from the GL/camera threads
+    // (handleFirstVisibleCameraFrame). A plain `++` is a read-modify-write, so a
+    // lost increment left a stale watchdog armed -- which then fired against a
+    // healthy session and permanently downgraded it to CPU/YUV.
+    private val oesFirstFrameWatchdogGeneration = AtomicLong(0)
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private var backgroundExecutor: ExecutorService = Executors.newFixedThreadPool(3)
+
+    // Dedicated SERIAL executor for filter enumeration. Deliberately not the
+    // shared 3-thread backgroundExecutor above, which also carries cloud
+    // downloads -- a slow download must not delay the filter list, and two
+    // concurrent enumerations must not interleave their mutation of the filter
+    // cache. Single-thread gives that ordering for free.
+    private var filterIoExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "NosmaiFilterIo").apply { priority = Thread.NORM_PRIORITY - 1 }
+    }
     private val cloudDownloadWaiters =
         ConcurrentHashMap<String, CopyOnWriteArrayList<Result>>()
     @Volatile private var isEngineAttached = false
@@ -120,9 +142,38 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
     }
 
+    /**
+     * Test lever: `adb shell setprop debug.nosmai.force_yuv 1` pins the session to
+     * the CPU/YUV camera input, `0` pins it to OES, unset means decide normally.
+     *
+     * Exists because the OES -> YUV downgrade is otherwise reachable only by
+     * losing a startup race, which makes the YUV path -- a production reality on
+     * every MediaTek/Tecno/Infinix device via [isOesSafeDevice] -- effectively
+     * untestable on a device where OES works. Debug builds only.
+     */
+    private fun forcedCameraInputMode(): Boolean? {
+        if (!com.nosmai.nosmai_camera_sdk.BuildConfig.NOSMAI_INTERNAL_LOGS) return null
+        return try {
+            @Suppress("PrivateApi")
+            val cls = Class.forName("android.os.SystemProperties")
+            val get = cls.getMethod("get", String::class.java)
+            when ((get.invoke(null, "debug.nosmai.force_yuv") as? String)?.trim()) {
+                "1" -> false   // force YUV
+                "0" -> true    // force OES
+                else -> null   // no override
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     private fun decideOesCameraModeIfNeeded() {
         if (oesModeDecided) return
-        useOesCameraInput = isOesSafeDevice()
+        val forced = forcedCameraInputMode()
+        useOesCameraInput = forced ?: isOesSafeDevice()
+        if (forced != null) {
+            NosmaiLog.w(TAG, "Camera input mode FORCED by debug.nosmai.force_yuv -> oes=$forced")
+        }
         oesModeDecided = true
         NosmaiLog.i(
             TAG,
@@ -240,6 +291,19 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
     }
 
     companion object {
+        /**
+         * Budget for "pipeline is ready and the camera is configured, yet no OES
+         * frame is being processed".
+         *
+         * Generous on purpose, and the asymmetry is the reason: a false positive
+         * costs the session its GPU path permanently, while a slow true positive
+         * costs a few seconds of black preview before recovering. The old 2500 ms
+         * was not just tight, it was measuring the wrong interval -- it started
+         * when openCamera() returned and so covered HAL open, session config and
+         * the async pipeline build, a 3.7-4.6 s chain on a Pixel 5.
+         */
+        private const val OES_FIRST_FRAME_TIMEOUT_MS = 8000L
+
         private const val TAG = "NosmaiFlutterPlugin"
         private const val CHANNEL = "nosmai_camera_sdk"
         private const val FILTERS_PREFIX = "assets/filters/"
@@ -345,6 +409,11 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
     override fun onAttachedToEngine(@NonNull flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         isEngineAttached = true
+        if (filterIoExecutor.isShutdown) {
+            filterIoExecutor = Executors.newSingleThreadExecutor { r ->
+                Thread(r, "NosmaiFilterIo").apply { priority = Thread.NORM_PRIORITY - 1 }
+            }
+        }
         if (backgroundExecutor.isShutdown) {
             backgroundExecutor = Executors.newFixedThreadPool(3)
         }
@@ -385,7 +454,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                     platformContainer = container
                     switchOverlayView = overlay
                     usingPlatformView = true
-                    cameraReadyNotified = false
+                    cameraReadyNotified.set(false)
 
                     pendingStartProcessing = true
 
@@ -445,6 +514,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         isSurfaceReady = false
         cloudDownloadWaiters.clear()
         backgroundExecutor.shutdownNow()
+        filterIoExecutor.shutdownNow()
     }
 
     override fun onMethodCall(call: MethodCall, result: Result) {
@@ -729,26 +799,53 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
         }
     }
 
-    private fun handleGetLocalFilters(call: MethodCall, result: Result) {
-        try {
-            updateFlutterAssetPaths(call)
-            val forceRefresh = call.argument<Boolean>("forceRefresh") ?: false
-            if (forceRefresh) clearFilterCache()
+    /**
+     * Run a filter-enumeration request off the platform thread.
+     *
+     * getNosmaiFilters() walks every bundled .nosmai package, and for each one
+     * decodes its preview PNG, re-encodes it as JPEG and base64s the result. On
+     * an app shipping 59 filter folders (~165MB) that is seconds of work, and it
+     * was running on the Flutter platform thread -- i.e. blocking the UI and
+     * everything else queued behind it, including camera startup.
+     *
+     * Serial executor on purpose: enumeration serialises against itself and
+     * against applyEffect, so two tabs requesting at once cannot interleave
+     * cache mutation. MethodChannel Results must be completed on the platform
+     * thread, hence the runOnMain hop back.
+     */
+    private fun <T> runFilterIo(
+        result: Result,
+        errorCode: String,
+        errorLabel: String,
+        work: () -> T
+    ) {
+        filterIoExecutor.execute {
+            try {
+                val value = work()
+                runOnMain { result.success(value) }
+            } catch (t: Throwable) {
+                NosmaiLog.e(TAG, "$errorLabel error", t)
+                runOnMain { result.error(errorCode, t.message, null) }
+            }
+        }
+    }
 
-            val filters = getNosmaiFilters()
-            result.success(filters)
-        } catch (t: Throwable) {
-            NosmaiLog.e(TAG, "getLocalFilters error", t)
-            result.error("FILTER_LOAD_ERROR", t.message, null)
+    private fun handleGetLocalFilters(call: MethodCall, result: Result) {
+        // Argument reads stay on the platform thread -- MethodCall is not
+        // guaranteed safe to touch from another thread.
+        updateFlutterAssetPaths(call)
+        val forceRefresh = call.argument<Boolean>("forceRefresh") ?: false
+        runFilterIo(result, "FILTER_LOAD_ERROR", "getLocalFilters") {
+            if (forceRefresh) clearFilterCache()
+            getNosmaiFilters()
         }
     }
 
     private fun handleGetAllLocalFilters(call: MethodCall, result: Result) {
-        try {
-            updateFlutterAssetPaths(call)
-            val forceRefresh = call.argument<Boolean>("forceRefresh") ?: false
+        updateFlutterAssetPaths(call)
+        val forceRefresh = call.argument<Boolean>("forceRefresh") ?: false
+        runFilterIo(result, "FILTER_LOAD_ERROR", "getAllLocalFilters") {
             if (forceRefresh) clearFilterCache()
-
             val grouped = linkedMapOf<String, MutableList<Map<String, Any?>>>(
                 "filter" to mutableListOf(),
                 "effect" to mutableListOf(),
@@ -759,44 +856,33 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
                 val type = normalizeFilterType(filter["filterType"]?.toString())
                 grouped.getOrPut(type) { mutableListOf() }.add(filter)
             }
-            result.success(grouped)
-        } catch (t: Throwable) {
-            NosmaiLog.e(TAG, "getAllLocalFilters error", t)
-            result.error("FILTER_LOAD_ERROR", t.message, null)
+            grouped
         }
     }
 
     private fun handleGetDebugFilters(call: MethodCall, result: Result) {
-        try {
-            updateFlutterAssetPaths(call)
-            val requestedType = call.argument<String>("filterType")
-                ?: call.argument<String>("type")
-            val normalizedType = requestedType
-                ?.takeIf { it.isNotBlank() && !it.equals("all", ignoreCase = true) }
-                ?.let(::normalizeFilterType)
-            val filters = getNosmaiFilters().filter { filter ->
+        updateFlutterAssetPaths(call)
+        val requestedType = call.argument<String>("filterType")
+            ?: call.argument<String>("type")
+        val normalizedType = requestedType
+            ?.takeIf { it.isNotBlank() && !it.equals("all", ignoreCase = true) }
+            ?.let(::normalizeFilterType)
+        runFilterIo(result, "DEBUG_FILTER_LOAD_ERROR", "getDebugFilters") {
+            getNosmaiFilters().filter { filter ->
                 filter["debug"] == true &&
                     (normalizedType == null ||
                         normalizeFilterType(filter["filterType"]?.toString()) == normalizedType)
             }
-            result.success(filters)
-        } catch (t: Throwable) {
-            NosmaiLog.e(TAG, "getDebugFilters error", t)
-            result.error("DEBUG_FILTER_LOAD_ERROR", t.message, null)
         }
     }
 
     private fun handleGetLocalFiltersByType(call: MethodCall, filterType: String, result: Result) {
-        try {
-            updateFlutterAssetPaths(call)
-            val normalizedType = normalizeFilterType(filterType)
-            val filters = getNosmaiFilters().filter {
+        updateFlutterAssetPaths(call)
+        val normalizedType = normalizeFilterType(filterType)
+        runFilterIo(result, "FILTER_LOAD_ERROR", "getLocalFiltersByType") {
+            getNosmaiFilters().filter {
                 normalizeFilterType(it["filterType"]?.toString()) == normalizedType
             }
-            result.success(filters)
-        } catch (t: Throwable) {
-            NosmaiLog.e(TAG, "getLocalFiltersByType error", t)
-            result.error("FILTER_LOAD_ERROR", t.message, null)
         }
     }
 
@@ -1042,7 +1128,7 @@ class NosmaiFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Plu
 
             NosmaiSDK.startProcessing(previewView!!)
             isProcessingActive = true
-            cameraReadyNotified = false
+            cameraReadyNotified.set(false)
             pendingStartProcessing = false
             try { NosmaiSDK.setCameraFacing(isFrontCamera) } catch (_: Throwable) {}
 
@@ -2369,12 +2455,8 @@ private fun parseDebugFilterType(type: String?): NosmaiFilterInfo.Type? {
     }
 
     private fun handleGetFilters(call: MethodCall, result: Result) {
-        try {
-            updateFlutterAssetPaths(call)
-            result.success(getNosmaiFilters())
-        } catch (t: Throwable) {
-            result.error("GET_FILTERS_ERROR", t.message, null)
-        }
+        updateFlutterAssetPaths(call)
+        runFilterIo(result, "GET_FILTERS_ERROR", "getFilters") { getNosmaiFilters() }
     }
 
     // --- Photo Capture and Gallery Functions ---
@@ -2941,7 +3023,7 @@ private fun parseDebugFilterType(type: String?): NosmaiFilterInfo.Type? {
                 try { pv.initializePipeline() } catch (_: Throwable) {}
                 NosmaiSDK.startProcessing(pv)
                 isProcessingActive = true
-                cameraReadyNotified = false
+                cameraReadyNotified.set(false)
                 try { NosmaiSDK.setCameraFacing(isFrontCamera) } catch (_: Throwable) {}
                 ensureCameraPermissionThenStart()
                 try { pv.requestRenderUpdate() } catch (_: Throwable) {}
@@ -2957,7 +3039,7 @@ private fun parseDebugFilterType(type: String?): NosmaiFilterInfo.Type? {
             try {
                 NosmaiSDK.startProcessing(pv)
                 isProcessingActive = true
-                cameraReadyNotified = false
+                cameraReadyNotified.set(false)
                 ensureCameraPermissionThenStart()
             } catch (e: Throwable) {
                 NosmaiLog.e(TAG, "attemptDeferredStart (texture) error", e)
@@ -3513,11 +3595,11 @@ private fun parseDebugFilterType(type: String?): NosmaiFilterInfo.Type? {
     }
 
     private fun stopCameraHelper(clearReference: Boolean) {
-        oesFirstFrameWatchdogGeneration++
+        oesFirstFrameWatchdogGeneration.incrementAndGet()
         try {
             camera2Helper?.stopCamera()
         } catch (_: Throwable) {}
-        cameraReadyNotified = false
+        cameraReadyNotified.set(false)
         if (clearReference) {
             camera2Helper = null
             isCameraPaused = false
@@ -3526,9 +3608,8 @@ private fun parseDebugFilterType(type: String?): NosmaiFilterInfo.Type? {
     }
 
     private fun handleFirstVisibleCameraFrame() {
-        if (!cameraReadyNotified) {
-            cameraReadyNotified = true
-            oesFirstFrameWatchdogGeneration++
+        if (cameraReadyNotified.compareAndSet(false, true)) {
+            oesFirstFrameWatchdogGeneration.incrementAndGet()
             runOnMain {
                 try {
                     NosmaiLog.i(TAG, "Native camera ready; notifying Flutter")
@@ -3557,31 +3638,89 @@ private fun parseDebugFilterType(type: String?): NosmaiFilterInfo.Type? {
         }
     }
 
+    /**
+     * Watchdog of last resort for the OES path.
+     *
+     * WHAT THIS IS FOR. Not "did the first frame arrive quickly" -- that question
+     * was the bug. The old version started a 2500 ms wall clock the moment
+     * openCamera() *returned*, but the frame it waited for has to cross the HAL
+     * open, createCaptureSession, 3A settle AND the asynchronous GL pipeline
+     * build before it can exist. Measured on a Pixel 5, that whole chain takes
+     * 3.7-4.6 s, so the budget was being spent on work it was never meant to
+     * cover -- and the deadline was scheduled on the same main Looper that the
+     * startup work was congesting, so the timer and the frame queued behind each
+     * other. Result: three reproductions where the first frame landed 3, 6 and
+     * 8 ms AFTER the watchdog gave up and permanently downgraded the session.
+     *
+     * WHAT IT IS NOW. The deadline does not start until the pipeline is built,
+     * so it measures only "camera is configured and the pipeline is ready, yet
+     * no frame is being processed" -- a real failure. The budget is generous
+     * because a false positive costs the whole session its GPU path, while a
+     * slow true positive costs a few extra seconds of black preview.
+     */
     private fun armOesFirstFrameWatchdog(
         sourceView: NosmaiPreviewView,
-        surfaceTexture: SurfaceTexture
+        surfaceTexture: SurfaceTexture,
+        timeoutMs: Long = OES_FIRST_FRAME_TIMEOUT_MS
     ) {
-        val generation = ++oesFirstFrameWatchdogGeneration
+        // Gate on the pipeline actually being built. isPipelineReady() is
+        // edge-triggered and fires immediately when already ready, so this is not
+        // a poll. Without this the deadline covers the async build and fires
+        // against a session that was merely still starting.
+        if (!sourceView.isPipelineReady()) {
+            NosmaiLog.i(TAG, "OES watchdog deferred until pipeline ready")
+            // PER-VIEW, deliberately -- not NosmaiSDK.addOnPipelineReady. That flag
+            // is a sticky static: once any view has readied it stays true for the
+            // process, so on the SECOND view (which every screen re-entry creates)
+            // it fires instantly while that view's pipeline is still seconds away,
+            // reintroducing the very "deadline starts too early" bug this gate
+            // exists to fix. Measured: a re-entry took 4.7s to first frame.
+            sourceView.addOnPipelineReady {
+                runOnMain { armOesFirstFrameWatchdogNow(sourceView, surfaceTexture, timeoutMs) }
+            }
+            return
+        }
+        armOesFirstFrameWatchdogNow(sourceView, surfaceTexture, timeoutMs)
+    }
+
+    private fun armOesFirstFrameWatchdogNow(
+        sourceView: NosmaiPreviewView,
+        surfaceTexture: SurfaceTexture,
+        timeoutMs: Long
+    ) {
+        val generation = oesFirstFrameWatchdogGeneration.incrementAndGet()
+        val armedAt = SystemClock.elapsedRealtime()
         mainHandler.postDelayed({
-            if (generation != oesFirstFrameWatchdogGeneration) return@postDelayed
-            if (!useOesCameraInput ||
-                sourceView !== previewView ||
-                surfaceTexture !== oesReadySurfaceTexture ||
-                !isProcessingActive ||
-                !isCameraRunning ||
-                isCameraPaused ||
-                isSwitchingCamera ||
-                cameraReadyNotified
-            ) {
+            // Every exit below is logged. The single hardest thing about
+            // diagnosing this was a watchdog that armed, never fired, and left no
+            // trace of why -- so "it didn't fire" and "it fired wrongly" looked
+            // identical in the logs.
+            val lateBy = SystemClock.elapsedRealtime() - armedAt - timeoutMs
+            val disarm = when {
+                generation != oesFirstFrameWatchdogGeneration.get() ->
+                    "superseded (gen=$generation cur=${oesFirstFrameWatchdogGeneration.get()})"
+                !useOesCameraInput -> "already on YUV"
+                sourceView !== previewView -> "preview view replaced"
+                surfaceTexture !== oesReadySurfaceTexture -> "SurfaceTexture replaced"
+                !isProcessingActive -> "processing stopped"
+                !isCameraRunning -> "camera not running"
+                isCameraPaused -> "camera paused"
+                isSwitchingCamera -> "camera switch in flight"
+                cameraReadyNotified.get() -> "frames flowing"
+                else -> null
+            }
+            if (disarm != null) {
+                NosmaiLog.i(TAG, "OES watchdog disarmed: $disarm (late by ${lateBy}ms)")
                 return@postDelayed
             }
 
             NosmaiLog.e(
                 TAG,
-                "No processed OES frame within timeout; recovering with YUV camera input"
+                "No processed OES frame ${timeoutMs}ms after pipeline ready " +
+                    "(callback late by ${lateBy}ms); recovering with YUV camera input"
             )
             fallbackToYuvCamera("OES first-frame timeout")
-        }, 2500)
+        }, timeoutMs)
     }
 
     private fun attachCameraFrameCallback(helper: Camera2Helper, pv: NosmaiPreviewView) {
