@@ -2,6 +2,8 @@
 
 # Nosmai Camera SDK Flutter Plugin
 
+**This package has been discontinued.** For new Flutter apps, use [`nosmai_effects_sdk` on pub.dev](https://pub.dev/packages/nosmai_effects_sdk) and its [installation guide](https://nosmai.com/docs/effects/installation/flutter/). For an existing app, follow the [migration guide](https://nosmai.com/docs/effects/migrate-to-nosmai-effects/) to replace the dependency, update imports and check native setup. The examples below describe the legacy package.
+
 A Flutter plugin for integrating the Nosmai SDK with real-time camera preview,
 beauty effects, AR effects, LUT filters, recording, and local/cloud filter
 discovery.
@@ -321,7 +323,7 @@ await nosmai.cleanup();
 ## Support
 
 - Plugin issues: [GitHub Issues](https://github.com/nosmai/nosmai_camera_sdk_flutter/issues)
-- SDK documentation: [https://docs-sdk.nosmai.com](https://docs-sdk.nosmai.com/)
+- [Migrate to Nosmai Effects for Flutter](https://nosmai.com/docs/effects/migrate-to-nosmai-effects/)
 - License registration: [https://effects.nosmai.com/](https://effects.nosmai.com/)
 
 ## License
